@@ -2,7 +2,7 @@
 // ui/view.ts and the real shells in ui/*.html. `npm run preview` photographs them; the test
 // renders them without a browser, so a markup change the fixtures no longer match fails CI.
 import { readFileSync } from 'node:fs'
-import { TABS, type Card, type Status, type Tab } from '../../ui/model'
+import { TABS, matches, type Card, type Status, type Tab } from '../../ui/model'
 import * as v from '../../ui/view'
 
 export type Page = {
@@ -100,15 +100,8 @@ const sending: NonNullable<v.DetailState['sending']> = {
   choice: 'a1',
 }
 
-const counts = Object.fromEntries(
-  TABS.map((t) => [t.id, cards.filter((c) => t.statuses.includes(c.status)).length]),
-) as Record<Tab, number>
-const title = v.titleHtml(
-  { name: 'web-app', file: '/demo/web-app/.orca-docket/board.json' },
-  ['web', 'api'],
-  'web',
-)
-const foot = v.footHtml('Board updated today 11:18', true, { on: true, problem: null }, false, '')
+const boardInfo = { name: 'web-app', file: '/demo/web-app/.orca-docket/board.json' }
+const agents = { on: true, problem: null }
 const opts = { showAll: false, project: false }
 
 /** Fills the element `#id` of a page shell: the markup goes right after its opening tag. */
@@ -124,10 +117,22 @@ function swap(html: string, from: string, to: string): string {
   return html.replace(from, () => to)
 }
 
-/** Focuses a field once the page has loaded, optionally typing into it, caret at the end. */
-const focus = (id: string, value?: string) =>
-  `const e=document.getElementById('${id}');${value != null ? `e.value=${JSON.stringify(value)};` : ''}e.focus();e.setSelectionRange?.(e.value.length,e.value.length)`
-const script = (js: string) => (js ? `<script>addEventListener('load',()=>{${js}})</script>` : '')
+/** A field to focus once the page has loaded, with the text typed into it and whether to scroll down. */
+type Focus = { id: string; value?: string; scroll?: boolean }
+
+/** The one script every page carries: it reads the body's data attributes, so no page-specific
+ * text ever reaches script code. */
+const FOCUS_SCRIPT = `<script>addEventListener('load',()=>{const d=document.body.dataset;if(!d.focus)return;const e=document.getElementById(d.focus);if(d.value!==undefined)e.value=d.value;e.focus();e.setSelectionRange?.(e.value.length,e.value.length);if(d.scroll!==undefined)scrollTo(0,document.body.scrollHeight)})</script>`
+
+/** Marks the field to focus on the body (HTML-escaped) and adds the script. */
+function finish(html: string, f?: Focus): string {
+  const attrs = f
+    ? ` data-focus="${v.esc(f.id)}"${f.value !== undefined ? ` data-value="${v.esc(f.value)}"` : ''}${f.scroll ? ' data-scroll' : ''}`
+    : ''
+  const body = /<body class="[^"]*"/.exec(html)
+  if (!body) throw new Error('the page has no body')
+  return swap(html, body[0], body[0] + attrs).replace('</body>', () => `${FOCUS_SCRIPT}</body>`)
+}
 
 export function renderPages(cssUrl: string): Page[] {
   const shell = (name: string) =>
@@ -137,56 +142,125 @@ export function renderPages(cssUrl: string): Page[] {
       .replace(/<script type="module"[^>]*><\/script>/, '')
       .replace(/<span data-icon="(\w+)"><\/span>/g, (_, k: keyof typeof v.ICON) => v.ICON[k])
 
+  /** What the app draws from its state (see render in ui/app.ts): `cards` is null until the first
+   * read finishes, `board` is false in a folder with no board, `loading` spins Refresh. */
+  type Load = { cards?: Card[] | null; board?: boolean; error?: string; loading?: boolean }
+  const skeletonSummary =
+    '<div class="summary"><div class="bar"></div><div class="summary-line"><span class="sk sk-text"></span></div></div>'
+
+  /** The header both surfaces share: board name, summary and the Refresh button. */
+  function header(h: string, { cards: all = cards, board = true, loading = false }: Load) {
+    const loaded = all !== null
+    h = fill(
+      h,
+      'picker',
+      loaded
+        ? v.titleHtml(board ? boardInfo : null, ['web', 'api'], 'web')
+        : '<span class="sk sk-name"></span>',
+    )
+    h = fill(h, 'summary', !loaded ? skeletonSummary : board ? v.summaryHtml(all) : '')
+    if (loading) {
+      const refresh = /id="refresh"\s+class="icon-btn/.exec(h)
+      if (!refresh) throw new Error('the page has no Refresh button')
+      h = swap(h, refresh[0], `${refresh[0]} is-spinning`)
+    }
+    return h
+  }
+
   const sidebar = ({
     tab = 'next' as Tab,
-    list = '',
+    query = '',
     search = false,
-    error = '',
     detail = '',
-    js = '',
-    withFoot = true,
-  }) => {
-    let h = shell('sidebar')
-    h = fill(h, 'picker', title)
-    h = fill(h, 'summary', v.summaryHtml(cards))
-    if (search) h = swap(h, 'class="search" hidden', 'class="search"')
-    h = fill(h, 'tabs', v.tabsHtml(tab, counts))
-    h = fill(h, 'error-slot', error)
-    const groups = TABS.find((t) => t.id === tab)!
-      .statuses.map((s) => [s, cards.filter((c) => c.status === s)] as const)
-      .filter(([, l]) => l.length)
-      .map(([s, l]) => v.groupHtml(cards, s, l, opts))
-      .join('')
-    h = fill(h, 'list', list || groups)
-    if (withFoot) h = fill(h, 'foot', foot)
+    focus,
+    ...load
+  }: Load & { tab?: Tab; query?: string; search?: boolean; detail?: string; focus?: Focus }) => {
+    const { cards: all = cards, board = true } = load
+    const noBoard = all !== null && !board
+    let h = header(shell('sidebar'), load)
+    if (noBoard) {
+      h = swap(h, 'id="open-tab"', 'id="open-tab" disabled')
+      h = swap(h, 'id="search-toggle"', 'id="search-toggle" disabled')
+      h = swap(h, 'id="search"', 'id="search" disabled')
+    }
+    if (search || query) {
+      h = swap(h, 'class="search" hidden', 'class="search"')
+      h = swap(h, 'aria-pressed="false"', 'aria-pressed="true"')
+    }
+    let list: string
+    let listed = false
+    if (all === null) {
+      list = load.error ? v.errorHtml(load.error, 'retry') : v.skeletonHtml('rows')
+    } else if (!board) {
+      list = v.noBoardHtml({ name: 'web-app', root: '/demo/web-app', local: true })
+    } else {
+      const shown = all.filter((c) => matches(c, query))
+      const shownCounts = Object.fromEntries(
+        TABS.map((t) => [t.id, shown.filter((c) => t.statuses.includes(c.status)).length]),
+      ) as Record<Tab, number>
+      h = fill(h, 'tabs', v.tabsHtml(tab, shownCounts))
+      const groups = TABS.find((t) => t.id === tab)!
+        .statuses.map((s) => [s, shown.filter((c) => c.status === s)] as const)
+        .filter(([, l]) => l.length)
+        .map(([s, l]) => v.groupHtml(all, s, l, opts))
+      listed = groups.length > 0
+      list = listed ? groups.join('') : v.emptyHtml(all.length ? tab : null, query)
+      h = fill(h, 'error-slot', load.error ? v.errorHtml(load.error, 'dismiss') : '')
+    }
+    h = fill(h, 'list', list)
+    h = fill(
+      h,
+      'foot',
+      v.footHtml(board && all ? 'Board updated today 11:18' : '', listed, agents, false, ''),
+    )
     if (detail) {
       h = swap(h, '<section id="list-view">', '<section id="list-view" hidden>')
       h = swap(h, '<section id="detail-view" hidden>', `<section id="detail-view">${detail}`)
     }
-    return swap(h, '</body>', `${script(js)}</body>`)
+    return finish(h, focus)
   }
 
-  const tab = ({ asking = '', folded = [] as Status[], detail = '', js = '', board = '' }) => {
-    let h = shell('docket')
-    h = fill(h, 'picker', title)
-    h = fill(h, 'summary', v.summaryHtml(cards))
-    h = fill(h, 'updated', 'Updated today 11:18')
-    const columns = (['pending', 'progress', 'review', 'blocked', 'done'] as const)
-      .map((s) =>
-        v.columnHtml(
-          cards,
-          s,
-          cards.filter((c) => (c.id === asking ? s === 'done' : c.status === s)),
-          {
-            ...opts,
-            openId: detail ? 'web-4' : null,
-            askingId: asking || null,
-            collapsed: folded.includes(s),
-          },
-        ),
-      )
-      .join('')
-    h = fill(h, 'board', board || `<div class="columns">${columns}</div>`)
+  const tab = ({
+    asking = '',
+    folded = [] as Status[],
+    open = '',
+    detail = '',
+    focus,
+    ...load
+  }: Load & {
+    asking?: string
+    folded?: Status[]
+    open?: string
+    detail?: string
+    focus?: Focus
+  }) => {
+    const all = load.cards === undefined ? cards : load.cards
+    let h = header(shell('docket'), load)
+    h = fill(h, 'updated', all ? 'Updated today 11:18' : '')
+    let board: string
+    if (all === null) {
+      board = load.error
+        ? `<div class="board-message">${v.errorHtml(load.error, 'retry')}</div>`
+        : v.skeletonHtml('columns')
+    } else {
+      const columns = (['pending', 'progress', 'review', 'blocked', 'done'] as const)
+        .map((s) =>
+          v.columnHtml(
+            all,
+            s,
+            all.filter((c) => (c.id === asking ? s === 'done' : c.status === s)),
+            {
+              ...opts,
+              openId: open || null,
+              askingId: asking || null,
+              collapsed: folded.includes(s),
+            },
+          ),
+        )
+        .join('')
+      board = `<div class="columns">${columns}</div>`
+    }
+    h = fill(h, 'board', board)
     if (detail) {
       h = swap(h, '<body class="surface-tab">', '<body class="surface-tab has-detail">')
       h = swap(
@@ -195,14 +269,12 @@ export function renderPages(cssUrl: string): Page[] {
         `class="pane" aria-label="Card detail">${detail}`,
       )
     }
-    return swap(h, '</body>', `${script(js)}</body>`)
+    return finish(h, focus)
   }
 
   const d = (c: Card, s: Partial<v.DetailState> = {}) => v.detailHtml(all, c, { ...base, ...s })
   const doneCard = (verdict: string | null) =>
     card('web-7', 'done', { title: 'Session cookie flags', verdict })
-  const err = (message: string, action: 'retry' | 'dismiss') => v.errorHtml(message, action)
-  const scrollEnd = ';scrollTo(0,9999)'
 
   const page = (name: string, width: number, height: number, key: string, html: string): Page => ({
     name,
@@ -219,23 +291,21 @@ export function renderPages(cssUrl: string): Page[] {
       360,
       900,
       'id="search"',
-      sidebar({ search: true, js: focus('search') }),
+      sidebar({ search: true, focus: { id: 'search' } }),
     ),
     page(
       'sidebar-search-typed',
       360,
       900,
       'id="search"',
-      sidebar({ search: true, js: focus('search', 'sign') }),
+      sidebar({ query: 'sign', focus: { id: 'search', value: 'sign' } }),
     ),
     page(
       'sidebar-error',
       360,
       900,
       'class="error"',
-      sidebar({
-        error: err('Could not move web-5: the board file is locked by another write.', 'dismiss'),
-      }),
+      sidebar({ error: 'Could not move web-5: the board file is locked by another write.' }),
     ),
     page(
       'sidebar-error-retry',
@@ -243,36 +313,28 @@ export function renderPages(cssUrl: string): Page[] {
       500,
       'class="error"',
       sidebar({
-        list: err('Could not read the board: docket exited with 1.', 'retry'),
+        cards: null,
+        error: 'Could not read the board: docket exited with 1.',
         tab: 'all',
-        withFoot: false,
       }),
     ),
+    page('sidebar-loading', 360, 600, 'aria-busy="true"', sidebar({ cards: null, loading: true })),
     page(
       'sidebar-empty-next',
       360,
       600,
       'class="empty"',
-      sidebar({ list: v.emptyHtml('next', '') }),
+      sidebar({ cards: cards.filter((c) => c.status === 'done') }),
     ),
-    page('sidebar-empty-all', 360, 600, 'empty-ask', sidebar({ list: v.emptyHtml(null, '') })),
+    page('sidebar-empty-all', 360, 600, 'empty-ask', sidebar({ cards: [], tab: 'all' })),
     page(
       'sidebar-empty-search',
       360,
       600,
       'class="empty"',
-      sidebar({ search: true, list: v.emptyHtml('next', 'zzz'), js: focus('search', 'zzz') }),
+      sidebar({ query: 'zzz', focus: { id: 'search', value: 'zzz' } }),
     ),
-    page(
-      'sidebar-no-board',
-      360,
-      600,
-      'class="empty',
-      sidebar({
-        list: v.noBoardHtml({ name: 'web-app', root: '/demo/web-app', local: true }),
-        withFoot: false,
-      }),
-    ),
+    page('sidebar-no-board', 360, 600, 'class="empty', sidebar({ board: false })),
     // Sidebar detail.
     page('detail-composer-rest', 360, 1300, 'class="detail', sidebar({ detail: d(detailCard) })),
     page(
@@ -280,7 +342,7 @@ export function renderPages(cssUrl: string): Page[] {
       360,
       1300,
       'id="note-draft"',
-      sidebar({ detail: d(detailCard), js: focus('note-draft') }),
+      sidebar({ detail: d(detailCard), focus: { id: 'note-draft' } }),
     ),
     page(
       'detail-composer-typed',
@@ -289,7 +351,7 @@ export function renderPages(cssUrl: string): Page[] {
       'The form saves now.',
       sidebar({
         detail: d(detailCard, { noteDraft: 'The form saves now.' }),
-        js: focus('note-draft'),
+        focus: { id: 'note-draft' },
       }),
     ),
     page(
@@ -297,7 +359,10 @@ export function renderPages(cssUrl: string): Page[] {
       360,
       1400,
       'class="close-box',
-      sidebar({ detail: d(detailCard, { closing: true }), js: focus('verdict-draft') + scrollEnd }),
+      sidebar({
+        detail: d(detailCard, { closing: true }),
+        focus: { id: 'verdict-draft', scroll: true },
+      }),
     ),
     page(
       'detail-close-typed',
@@ -309,7 +374,7 @@ export function renderPages(cssUrl: string): Page[] {
           closing: true,
           verdictDraft: 'Changed the name and reloaded: it shows.',
         }),
-        js: focus('verdict-draft') + scrollEnd,
+        focus: { id: 'verdict-draft', scroll: true },
       }),
     ),
     page(
@@ -324,7 +389,7 @@ export function renderPages(cssUrl: string): Page[] {
       360,
       1500,
       'id="send-target"',
-      sidebar({ detail: d(detailCard, { sending }), js: focus('send-target') }),
+      sidebar({ detail: d(detailCard, { sending }), focus: { id: 'send-target' } }),
     ),
     page(
       'detail-sent',
@@ -357,21 +422,25 @@ export function renderPages(cssUrl: string): Page[] {
       1280,
       800,
       'is-asking',
-      tab({ asking: 'web-5', js: focus('drop-verdict') }),
+      tab({ asking: 'web-5', focus: { id: 'drop-verdict' } }),
     ),
     page(
       'tab-ask-typed',
       1280,
       800,
       'is-asking',
-      tab({ asking: 'web-5', js: focus('drop-verdict', 'Uploaded a photo: it shows.') }),
+      tab({ asking: 'web-5', focus: { id: 'drop-verdict', value: 'Uploaded a photo: it shows.' } }),
     ),
     page(
       'tab-detail-focus',
       1280,
       1000,
       'class="detail',
-      tab({ detail: d(detailCard, { surface: 'tab' }), js: focus('note-draft') }),
+      tab({
+        open: 'web-4',
+        detail: d(detailCard, { surface: 'tab' }),
+        focus: { id: 'note-draft' },
+      }),
     ),
     page(
       'tab-detail-done',
@@ -379,19 +448,19 @@ export function renderPages(cssUrl: string): Page[] {
       800,
       'class="detail',
       tab({
+        open: 'web-8',
         detail: d(card('web-8', 'done', { title: 'Remove the old login form' }), {
           surface: 'tab',
         }),
       }),
     ),
+    page('tab-loading', 1280, 500, 'aria-busy="true"', tab({ cards: null, loading: true })),
     page(
       'tab-error',
       1280,
       500,
       'class="error"',
-      tab({
-        board: `<div class="board-message">${err('Could not read the board: docket exited with 1.', 'retry')}</div>`,
-      }),
+      tab({ cards: null, error: 'Could not read the board: docket exited with 1.' }),
     ),
   ]
 }

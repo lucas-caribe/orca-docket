@@ -28,16 +28,17 @@ chrome=$(find_chrome) || {
   exit 1
 }
 
+cd "$repo"
 rm -rf "$out"
 mkdir -p "$out"
-node --experimental-strip-types --no-warnings --import "$repo/scripts/preview/register.mjs" \
-  "$repo/scripts/preview/build.mjs" "$out" "$filter"
+node --experimental-strip-types --no-warnings --import ./scripts/preview/register.mjs \
+  scripts/preview/build.mjs "$out" "$filter"
 
-while read -r name w h; do
+while read -r name w h url; do
   # --no-sandbox: unprivileged user namespaces may be off. The browser only opens the local
   # pages written above.
   "$chrome" --headless --no-sandbox --hide-scrollbars --force-device-scale-factor=1 \
     --virtual-time-budget=1500 --window-size="$w,$h" --screenshot="$out/$name.png" \
-    "file://$out/$name.html" >/dev/null 2>&1
+    "$url" >/dev/null 2>&1
   echo "$out/$name.png"
 done <"$out/pages.txt"

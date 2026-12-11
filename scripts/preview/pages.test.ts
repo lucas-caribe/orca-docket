@@ -17,3 +17,105 @@ for (const p of pages) {
     assert.ok(!/data-icon=/.test(p.html), 'every icon placeholder is filled')
   })
 }
+
+const html = (name: string) => pages.find((p) => p.name === name)!.html
+const scripts = (h: string) => [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+const count = (h: string, tab: string) =>
+  new RegExp(`data-tab="${tab}"[^>]*>[\\s\\S]*?<span class="n">(\\d+)`).exec(h)?.[1]
+
+test('no page-specific text reaches a script: every page carries the same one', () => {
+  const bodies = new Set(pages.flatMap((p) => scripts(p.html)))
+  assert.equal(bodies.size, 1)
+  for (const p of pages) assert.equal(scripts(p.html).length, 1, p.name)
+  const typed = html('detail-composer-typed')
+  assert.ok(typed.includes('data-focus="note-draft"'))
+  assert.ok(typed.includes('The form saves now.'))
+  assert.ok(!scripts(typed).join().includes('saves'))
+  assert.ok(html('sidebar-search-typed').includes('data-value="sign"'))
+})
+
+test('the no-board page has no summary and no tabs, as the app draws it', () => {
+  const h = html('sidebar-no-board')
+  assert.ok(h.includes('No board'))
+  assert.ok(!h.includes('class="summary"'))
+  assert.ok(!h.includes('data-tab='))
+})
+
+test('the empty Next page counts 0 beside its empty list', () => {
+  const h = html('sidebar-empty-next')
+  assert.equal(count(h, 'next'), '0')
+  assert.ok(h.includes('class="empty"'))
+  assert.ok(!h.includes('class="card'))
+})
+
+test('each tab detail page marks the card its detail shows', () => {
+  for (const [name, id] of [
+    ['tab-detail-focus', 'web-4'],
+    ['tab-detail-done', 'web-8'],
+  ]) {
+    const h = html(name)
+    const open = [...h.matchAll(/class="card[^"]*is-open[^"]*"[^>]*data-open="([^"]+)"/g)]
+    assert.deepEqual(
+      open.map((m) => m[1]),
+      [id],
+      name,
+    )
+  }
+})
+
+test('the typed-search page shows what the app filter yields', () => {
+  const h = html('sidebar-search-typed')
+  assert.ok(h.includes('data-value="sign"'))
+  // "sign" matches only web-1, which is in progress: Next has no match, Active has one.
+  assert.equal(count(h, 'next'), '0')
+  assert.equal(count(h, 'active'), '1')
+  assert.ok(h.includes('class="empty'))
+  assert.ok(!h.includes('data-open="web-5"'))
+})
+
+test('before the cards load, both surfaces show the skeleton header, and the error replaces the list', () => {
+  for (const name of ['sidebar-error-retry', 'tab-error', 'sidebar-loading', 'tab-loading']) {
+    const h = html(name)
+    assert.ok(h.includes('sk sk-name'), `${name}: skeleton title`)
+    assert.ok(h.includes('sk sk-text'), `${name}: skeleton summary`)
+    assert.ok(!h.includes('summary-text'), name)
+    assert.ok(!h.includes('data-tab='), `${name}: no tabs`)
+    assert.ok(!h.includes('Updated today'), `${name}: nothing updated yet`)
+    assert.ok(!h.includes('Board updated'), `${name}: nothing updated yet`)
+  }
+  for (const name of ['sidebar-error-retry', 'tab-error']) {
+    const h = html(name)
+    assert.ok(h.includes('data-action="retry"'), `${name}: Retry`)
+    assert.ok(!h.includes('class="columns"') && !h.includes('class="card'), name)
+  }
+  for (const name of ['sidebar-loading', 'tab-loading']) {
+    assert.ok(html(name).includes('is-spinning'), `${name}: Refresh spins`)
+    assert.ok(!html(name).includes('data-action="retry"'), name)
+  }
+})
+
+test('the no-board page disables what needs a board', () => {
+  const h = html('sidebar-no-board')
+  for (const id of ['open-tab', 'search-toggle', 'search'])
+    assert.ok(h.includes(`id="${id}" disabled`), id)
+  assert.ok(!h.includes('Board updated'))
+})
+
+test('the footer names the update only while cards are listed', () => {
+  assert.ok(html('sidebar-list').includes('Board updated today'))
+  for (const name of [
+    'sidebar-empty-next',
+    'sidebar-empty-all',
+    'sidebar-empty-search',
+    'sidebar-search-typed',
+    'sidebar-no-board',
+  ])
+    assert.ok(!html(name).includes('Board updated'), name)
+  assert.ok(html('sidebar-empty-next').includes('Agents know about your boards'))
+})
+
+test('the Search button is pressed while the search row is open', () => {
+  for (const name of ['sidebar-search-focus', 'sidebar-search-typed', 'sidebar-empty-search'])
+    assert.ok(html(name).includes('aria-pressed="true"'), name)
+  assert.ok(html('sidebar-list').includes('aria-pressed="false"'))
+})
