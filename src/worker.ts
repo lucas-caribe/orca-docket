@@ -608,9 +608,9 @@ export default function activate(
     return { mtime: mtimeOf(b), board: b?.file ?? null }
   })
 
-  // Create board here: `docket init` in the focused workspace's folder, only when no board sits at or
+  // Create the board: `docket init` in the focused workspace's folder, only when no board sits at or
   // above it. The folder comes from Orca, never from the page.
-  orca.panels.handle('docket.init', async () => {
+  async function createBoard() {
     touch()
     const w = await where()
     if (w.board) throw new Error(`This workspace already has a board: ${w.board.file}`)
@@ -623,16 +623,17 @@ export default function activate(
     lastBoard = after.board.file
     last = mtimeOf(resolvedOf(after))
     orca.panels.post('docket.changed', { mtime: last, board: after.board.file })
-    return { board: after.board }
-  })
+    return after.board
+  }
+  orca.panels.handle('docket.init', async () => ({ board: await createBoard() }))
 
-  // Orca Docket: Open. Opens the placeholder at the root of the focused workspace's board, writing
-  // it (and its folder's .gitignore) when it is missing or names another folder. editor.open takes
-  // a path relative to a workspace and refuses one outside it, so the file must sit inside a
-  // workspace folder: pick the deepest local workspace that holds it.
+  // Orca Docket: Open. Opens the placeholder at the root of the focused workspace's board, creating
+  // the board first when none sits at or above the workspace. The placeholder (and its folder's
+  // .gitignore) is written when it is missing or names another folder. editor.open takes a path
+  // relative to a workspace and refuses one outside it, so the file must sit inside a workspace
+  // folder: pick the deepest local workspace that holds it.
   async function openTab() {
-    const b = (await focusedBoard()).board
-    if (!b) throw new Error('This workspace has no board yet: create one first.')
+    const b = (await focusedBoard()).board ?? (await createBoard())
     const file = writePlaceholder(b.root)
     const { workspaces } = await orca.host.call('workspace.list')
     const inside = workspaces
@@ -650,7 +651,13 @@ export default function activate(
     })
     return { opened: true as const, workspaceId: inside.id }
   }
-  orca.panels.handle('docket.openTab', () => openTab())
+  // Overlapping requests (a double click) share one run, so the second never meets the board the
+  // first just created.
+  let opening: ReturnType<typeof openTab> | null = null
+  orca.panels.handle('docket.openTab', () => {
+    opening ??= openTab().finally(() => (opening = null))
+    return opening
+  })
 
   // Send to agent. The page names a card, a board this worker resolved and a target; the worker reads
   // the card itself, builds the prompt, and sends only to a target in the focused workspace that Orca

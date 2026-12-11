@@ -179,7 +179,6 @@ export function renderPages(cssUrl: string): Page[] {
     const noBoard = all !== null && !board
     let h = header(shell('sidebar'), load)
     if (noBoard) {
-      h = swap(h, 'id="open-tab"', 'id="open-tab" disabled')
       h = swap(h, 'id="search-toggle"', 'id="search-toggle" disabled')
       h = swap(h, 'id="search"', 'id="search" disabled')
     }

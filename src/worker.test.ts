@@ -392,6 +392,114 @@ test('docket.openTab opens the placeholder at the board root, writing it and its
   await worker.deactivate()
 })
 
+test('docket.openTab creates the board at the workspace root when none exists, then opens the placeholder', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'board-open-new-')))
+  const log = join(root, 'calls.json')
+  // A stand-in CLI whose init registers its working folder, as the real one does.
+  writeFileSync(
+    CLI,
+    `#!/usr/bin/env node
+const fs = require('fs'); const a = process.argv.slice(2)
+const calls = fs.existsSync(${JSON.stringify(log)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(log)})) : []
+calls.push({ a, cwd: process.cwd() }); fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(calls))
+if (a[0] === 'init') {
+  const reg = process.env.DOCKET_HOME + '/registry.json'
+  const all = fs.existsSync(reg) ? JSON.parse(fs.readFileSync(reg)) : {}
+  fs.writeFileSync(reg, JSON.stringify({ ...all, [process.cwd()]: 'fresh-ws' }))
+  fs.writeFileSync(process.env.DOCKET_HOME + '/fresh-ws.json', JSON.stringify({ updated: 'i', cards: [] }))
+}
+if (a[0] === 'list') console.log(JSON.stringify({ updated: 'i', cards: [] }))
+`,
+  )
+  chmodSync(CLI, 0o755)
+  const workspaces: Ws[] = [
+    { id: 'w-fresh', kind: 'folder', name: 'fresh', path: root, branch: null, hostId: 'local' },
+  ]
+  const host = hostOf(workspaces, () => 'w-fresh', { 'editor.open': () => ({ opened: true }) })
+  const worker = await mountWorker(stubbed, { host })
+  const opened: any = await worker.request('docket.openTab')
+  assert.deepEqual(opened, { opened: true, workspaceId: 'w-fresh' })
+  const inits = JSON.parse(readFileSync(log, 'utf8')).filter((c: any) => c.a[0] === 'init')
+  assert.deepEqual(inits, [{ a: ['init'], cwd: root }])
+  assert.equal(worker.posts.filter((p) => p.event === 'docket.changed').length, 1)
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(root, '.orca-docket', 'Orca Docket'), 'utf8')).root,
+    root,
+  )
+  assert.deepEqual(host.callsOf('editor.open'), [
+    { workspaceId: 'w-fresh', path: '.orca-docket/Orca Docket' },
+  ])
+  const list: any = await worker.request('docket.list')
+  assert.equal(list.board.file, join(STORE, 'fresh-ws.json'))
+  // The board now exists: opening again creates nothing.
+  await worker.request('docket.openTab')
+  assert.equal(
+    JSON.parse(readFileSync(log, 'utf8')).filter((c: any) => c.a[0] === 'init').length,
+    1,
+  )
+  await worker.deactivate()
+})
+
+test('overlapping docket.openTab requests share one run: one init, one open, no error', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'board-open-twice-')))
+  const log = join(root, 'calls.json')
+  writeFileSync(
+    CLI,
+    `#!/usr/bin/env node
+const fs = require('fs'); const a = process.argv.slice(2)
+const calls = fs.existsSync(${JSON.stringify(log)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(log)})) : []
+calls.push(a); fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(calls))
+if (a[0] === 'init') {
+  const reg = process.env.DOCKET_HOME + '/registry.json'
+  const all = fs.existsSync(reg) ? JSON.parse(fs.readFileSync(reg)) : {}
+  fs.writeFileSync(reg, JSON.stringify({ ...all, [process.cwd()]: 'twice-ws' }))
+  fs.writeFileSync(process.env.DOCKET_HOME + '/twice-ws.json', JSON.stringify({ updated: 'i', cards: [] }))
+}
+if (a[0] === 'list') console.log(JSON.stringify({ updated: 'i', cards: [] }))
+`,
+  )
+  chmodSync(CLI, 0o755)
+  const workspaces: Ws[] = [
+    { id: 'w-twice', kind: 'folder', name: 'twice', path: root, branch: null, hostId: 'local' },
+  ]
+  const host = hostOf(workspaces, () => 'w-twice', { 'editor.open': () => ({ opened: true }) })
+  const worker = await mountWorker(stubbed, { host })
+  const both = await Promise.all([
+    worker.request('docket.openTab'),
+    worker.request('docket.openTab'),
+  ])
+  assert.deepEqual(both, [
+    { opened: true, workspaceId: 'w-twice' },
+    { opened: true, workspaceId: 'w-twice' },
+  ])
+  const inits = JSON.parse(readFileSync(log, 'utf8')).filter((a: string[]) => a[0] === 'init')
+  assert.equal(inits.length, 1)
+  assert.equal(host.callsOf('editor.open').length, 1)
+  await worker.deactivate()
+})
+
+test('docket.openTab opens the board of a registered parent folder without creating one', async () => {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'board-parent-')))
+  const child = join(parent, 'repo')
+  mkdirSync(child)
+  register(parent)
+  const log = join(parent, 'calls.json')
+  writeFileSync(CLI, `#!/bin/sh\necho "$1" >> ${JSON.stringify(log)}\n`)
+  chmodSync(CLI, 0o755)
+  const workspaces: Ws[] = [
+    { id: 'w-parent', kind: 'folder', name: 'parent', path: parent, branch: null, hostId: 'local' },
+    { id: 'w-child', kind: 'folder', name: 'repo', path: child, branch: null, hostId: 'local' },
+  ]
+  const host = hostOf(workspaces, () => 'w-child', { 'editor.open': () => ({ opened: true }) })
+  const worker = await mountWorker(stubbed, { host })
+  await worker.request('docket.openTab')
+  assert.equal(existsSync(log), false)
+  assert.deepEqual(host.callsOf('editor.open'), [
+    { workspaceId: 'w-parent', path: '.orca-docket/Orca Docket' },
+  ])
+  await worker.deactivate()
+})
+
 test('a workspace on another host has no board here, and no init', async () => {
   // The remote path also exists on this machine, with a board: it must not be read.
   const dir = mkdtempSync(join(tmpdir(), 'board-remote-'))
@@ -417,7 +525,8 @@ test('a workspace on another host has no board here, and no init', async () => {
   assert.deepEqual(list.cards, [])
   assert.deepEqual(list.workspace, { name: 'gpu-box', root: dir, local: false, repo: null })
   await assert.rejects(() => worker.request('docket.init'), /local only/)
-  await assert.rejects(() => worker.request('docket.openTab'), /no board/)
+  await assert.rejects(() => worker.request('docket.openTab'), /local only/)
+  assert.deepEqual(host.callsOf('editor.open'), [])
   await assert.rejects(
     () => worker.request('docket.note', { id: 'a-1', text: 'x', board: file }),
     /Unknown board/,
