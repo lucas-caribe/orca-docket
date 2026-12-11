@@ -13,7 +13,7 @@ sidebar and kanban tab in Orca. Orca transpiles the TypeScript when it loads, so
 | `src/agents.ts`, `src/send.ts` | The launcher and Claude skill written for agents; Send to agent. |
 | `src/protocol.ts` | Types shared by the worker and the pages. |
 | `ui/` | The sandboxed pages: the sidebar (`sidebar.html`) and the kanban tab (`docket.html`), with `app.ts`, `store.ts`, `view.ts`, `model.ts` and the fonts. |
-| `scripts/` | `agent-checks.sh`, the live check with fresh Claude sessions. |
+| `scripts/` | `agent-checks.sh`, the live check with fresh Claude sessions; `preview.sh` and `preview/`, every page state rendered and screenshotted (`pages.ts` builds them, `pages.test.ts` keeps them in step with `ui/view.ts`). |
 | `images/`, `icons/` | Store listing images and panel icons. |
 | `.orca/`, `node_modules/` | Generated (`orca plugin types .`, `npm install`) and ignored. Dev tools only: the plugin needs neither at runtime. |
 
@@ -31,6 +31,7 @@ npm run format           # Prettier and ruff format, in place
 npm run lint:fix         # ESLint and ruff, with fixes
 orca plugin test .       # the tests alone
 scripts/agent-checks.sh  # live check, see below
+npm run preview [name]   # every page state, as PNGs in .preview/ (gitignored)
 ```
 
 `npm run check` needs `ruff` and `shellcheck` on PATH (`uv tool install ruff shellcheck-py`). Without
@@ -39,6 +40,10 @@ scripts/agent-checks.sh  # live check, see below
 `scripts/agent-checks.sh [--model haiku|sonnet|opus]` starts several real `claude` sessions in
 throwaway repos, so it spends tokens and takes minutes. Run it after changing the skill, `docket prime`
 or the launcher, not on every edit.
+
+`npm run preview` renders every page state with the real markup and stylesheet and screenshots them with a
+local Chromium (`PREVIEW_CHROME`, then Playwright's headless shell, then `chromium` or Chrome on PATH). The
+optional argument keeps the states whose name contains it.
 
 Tools: ESLint (flat config, typescript-eslint) and Prettier for `src/` and `ui/`, `tsc --noEmit`, ruff
 for `cli/docket` and `cli/docket_cli/`, shellcheck for `scripts/*.sh`. The pre-commit hook fixes and checks the staged files.
@@ -52,6 +57,7 @@ Dependabot run on GitHub.
 - No dashes in prose (em or en); use a comma, colon, parentheses or a new sentence.
 - Tests never touch `~/.claude/skills`, `~/.local/share/orca-docket`, real sessions or real terminals.
   They set `HOME` and `DOCKET_HOME` to temporary folders and use stand-ins for the host.
+- Before calling a UI change done, run `npm run preview` and look at the shots of every state it touches.
 - A change to what reaches a terminal or agent, how agent-written text is rendered, or file deletion
   gets an independent review before it merges.
 

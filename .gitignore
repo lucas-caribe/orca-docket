@@ -2,3 +2,4 @@ node_modules/
 .orca/
 .ruff_cache/
 __pycache__/
+.preview/
