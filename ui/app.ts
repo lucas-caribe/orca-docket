@@ -32,7 +32,7 @@ import { createMenus } from './menu'
 import { createPick, isFollow, type Follow } from './follow'
 import { attachHScroll } from './hscroll'
 import { externalUrl } from './markdown'
-import { clearFind, findLabel, findRanges, findStep, paintFind } from './find'
+import { clearFind, findLabel, findRanges, findStep, paintFind, scrollToRange } from './find'
 import { createStore, type Api } from './store'
 import {
   columnHtml,
@@ -526,8 +526,7 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
       '[data-action="find-prev"], [data-action="find-next"]',
     ))
       b.disabled = !ranges.length
-    if (scroll && ranges.length)
-      ranges[find.index].startContainer.parentElement?.scrollIntoView({ block: 'center' })
+    if (scroll && ranges.length) scrollToRange(ranges[find.index], view.querySelector('.find-wrap'))
   }
 
   function openFind() {

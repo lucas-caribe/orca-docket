@@ -117,6 +117,56 @@ export function findRanges(root: ParentNode, query: string): Range[] {
   return ranges
 }
 
+/** The scrollTop that puts a match in the middle of the visible part of a scroll container, or null
+ * when it is already fully in view. `matchTop` and `boxTop` are viewport coordinates; `topOffset`
+ * is how far the container's top is covered by sticky bars. A match taller than the visible part
+ * lines its top up with the visible top. The result is clamped to the scroll range. */
+export function scrollToMatch(m: {
+  matchTop: number
+  matchHeight: number
+  boxTop: number
+  boxHeight: number
+  scrollTop: number
+  scrollHeight: number
+  topOffset: number
+}): number | null {
+  const visible = m.boxHeight - m.topOffset
+  const rel = m.matchTop - m.boxTop
+  if (rel >= m.topOffset && rel + m.matchHeight <= m.boxHeight) return null
+  const content = rel + m.scrollTop
+  const wanted =
+    m.matchHeight > visible
+      ? content - m.topOffset
+      : content + m.matchHeight / 2 - m.topOffset - visible / 2
+  const next = Math.min(Math.max(wanted, 0), Math.max(m.scrollHeight - m.boxHeight, 0))
+  return Math.round(next)
+}
+
+/** Scrolls the nearest scrolling ancestor of `range` (the page itself when none) so the range is in
+ * view below the find bar. */
+export function scrollToRange(range: Range, bar: Element | null): void {
+  let box: Element | null = range.startContainer.parentElement
+  while (box && box !== document.body) {
+    const overflow = getComputedStyle(box).overflowY
+    if ((overflow === 'auto' || overflow === 'scroll') && box.scrollHeight > box.clientHeight) break
+    box = box.parentElement
+  }
+  const el: Element =
+    box && box !== document.body ? box : (document.scrollingElement ?? document.documentElement)
+  const boxTop = el === box ? el.getBoundingClientRect().top : 0
+  const rect = range.getBoundingClientRect()
+  const next = scrollToMatch({
+    matchTop: rect.top,
+    matchHeight: rect.height,
+    boxTop,
+    boxHeight: el.clientHeight,
+    scrollTop: el.scrollTop,
+    scrollHeight: el.scrollHeight,
+    topOffset: bar ? Math.max(bar.getBoundingClientRect().bottom - boxTop, 0) : 0,
+  })
+  if (next !== null) el.scrollTop = next
+}
+
 const MATCH = 'find-match'
 const CURRENT = 'find-current'
 
