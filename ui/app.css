@@ -89,6 +89,15 @@
   --you: #3c6fe0;
   --danger: var(--st-blocked);
 
+  /* Find in the open card: every match, and the current one. Amber reads on both themes. */
+  --find-match: color-mix(in srgb, var(--st-progress) 36%, transparent);
+  --find-current: var(--st-progress);
+  --find-current-fg: #1c1d22;
+
+  /* The tab pane's sticky header bar: a 28px row between 8px of padding. The find bar sticks
+     right under it. */
+  --pane-bar: 44px;
+
   --p0: #16a3a3;
   --p1: #4c7ee8;
   --p2: #d6539a;
@@ -639,6 +648,42 @@ kbd {
 
 .surface-sidebar .search {
   margin-top: 12px;
+}
+
+/* Find in the open card: a search field stuck to the top of the detail's scroll, under the
+   pane's own header bar. */
+
+.find-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 0;
+  background: var(--bg);
+}
+
+.pane .find-wrap {
+  top: var(--pane-bar);
+}
+
+.find-wrap .search {
+  margin-top: 0;
+  padding-right: 4px;
+}
+
+.find-count {
+  flex: none;
+  color: var(--fg-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+::highlight(find-match) {
+  background-color: var(--find-match);
+}
+
+::highlight(find-current) {
+  background-color: var(--find-current);
+  color: var(--find-current-fg);
 }
 
 /* Tabs */
@@ -2581,6 +2626,8 @@ body.is-dragging * {
   position: sticky;
   top: 0;
   z-index: 1;
+  box-sizing: border-box;
+  height: var(--pane-bar);
   margin: 0 -20px;
   padding: 8px 20px;
   background: var(--bg);

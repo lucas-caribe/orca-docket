@@ -45,6 +45,7 @@ const svg = (body: string, size = 16) =>
 export const ICON = {
   back: svg('<path d="M10 3.5 5.5 8l4.5 4.5"/>'),
   chevron: svg('<path d="m4.5 6.25 3.5 3.5 3.5-3.5"/>'),
+  chevronUp: svg('<path d="m4.5 9.75 3.5-3.5 3.5 3.5"/>'),
   chevronLeft: svg('<path d="M9.75 4.5 6.25 8l3.5 3.5"/>'),
   chevronRight: svg('<path d="m6.25 4.5 3.5 3.5-3.5 3.5"/>'),
   search: svg('<circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/>'),
@@ -530,6 +531,8 @@ export type DetailState = {
   sent: Sent | null
   /** The board's file: with the card id and the note's index, the key of its rendered Markdown. */
   board?: string
+  /** The find bar, when open: its query. The count is written by the page once the card is drawn. */
+  find?: { query: string } | null
 }
 
 const spinner = '<span class="spinner" aria-hidden="true"></span>'
@@ -609,6 +612,13 @@ const prop = (name: string, value: string, top = false) =>
   `<div class="prop${top ? ' prop-top' : ''}"><dt>${name}</dt><dd>${value}</dd></div>`
 
 /** The card detail: the same screen in the sidebar and in the tab's right-hand pane. */
+/** Find in the open card: a field, the match count and the previous, next and close buttons. */
+export function findBarHtml(query: string, mod: string): string {
+  const btn = (action: string, label: string, key: string, icon: string) =>
+    `<button class="icon-btn sm" type="button" data-action="${action}" title="${label} (${key})" aria-label="${label}">${icon}</button>`
+  return `<div class="find-wrap"><div class="search find" role="search">${ICON.search}<input id="find-input" type="text" autocomplete="off" spellcheck="false" placeholder="Find in card" aria-label="Find in card" title="Find in card (${esc(mod)}+F)" value="${esc(query)}" /><span id="find-count" class="find-count" aria-live="polite"></span>${btn('find-prev', 'Previous match', 'Shift+Enter', ICON.chevronUp)}${btn('find-next', 'Next match', 'Enter', ICON.chevron)}${btn('find-close', 'Close find', 'Esc', ICON.close)}</div></div>`
+}
+
 export function detailHtml(all: readonly Card[], c: Card, s: DetailState): string {
   const writes = s.busy ? ' disabled' : ''
   const sending = s.canSend && s.sending?.id === c.id ? s.sending : null
@@ -694,7 +704,7 @@ export function detailHtml(all: readonly Card[], c: Card, s: DetailState): strin
       : `<button class="btn outline close-card" type="button" data-action="start-close"${writes}>${ICON.checkCircle}Close card</button>`
   }
 
-  return `<article class="detail" data-id="${esc(c.id)}" aria-label="Card ${esc(c.id)}">${head}${sendArea}<h1 class="d-title">${esc(c.title)}</h1>${status}<dl class="props">${props}</dl>${verdict}${what}${check}<section class="d-section"><h3 class="d-label">Notes <span class="n">${c.notes.length}</span></h3>${composer}${notes}</section>${closeArea ? `<div class="d-foot">${closeArea}</div>` : ''}</article>`
+  return `<article class="detail" data-id="${esc(c.id)}" aria-label="Card ${esc(c.id)}">${head}${s.find ? findBarHtml(s.find.query, s.mod) : ''}${sendArea}<h1 class="d-title">${esc(c.title)}</h1>${status}<dl class="props">${props}</dl>${verdict}${what}${check}<section class="d-section"><h3 class="d-label">Notes <span class="n">${c.notes.length}</span></h3>${composer}${notes}</section>${closeArea ? `<div class="d-foot">${closeArea}</div>` : ''}</article>`
 }
 
 /** The detail while its card loads: same frame, placeholder lines. */

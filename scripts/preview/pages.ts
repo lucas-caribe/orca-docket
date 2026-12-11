@@ -66,6 +66,14 @@ const detailCard = card('web-4', 'pending', {
   ],
 })
 const all = [...cards.filter((c) => c.id !== 'web-4'), detailCard]
+const findCard: Card = {
+  ...detailCard,
+  notes: [
+    { at: '2026-12-10 11:18', text: 'The **settings** form saves; the Settings API call is next.' },
+    { at: '2026-12-09 16:02', text: 'Picked up from the plan.' },
+    { at: '2026-12-08 09:40', text: 'Read how the old `settings` form validates names.' },
+  ],
+}
 
 const base: v.DetailState = {
   busy: false,
@@ -118,16 +126,23 @@ function swap(html: string, from: string, to: string): string {
 }
 
 /** A field to focus once the page has loaded, with the text typed into it and whether to scroll down. */
-type Focus = { id: string; value?: string; scroll?: boolean }
+type Focus = {
+  id: string
+  value?: string
+  scroll?: boolean
+  /** Runs the find for this query over the open card, with the match at `findAt` (0-based) current. */
+  find?: string
+  findAt?: number
+}
 
 /** The one script every page carries: it reads the body's data attributes, so no page-specific
  * text ever reaches script code. */
-const FOCUS_SCRIPT = `<script>addEventListener('load',()=>{const d=document.body.dataset;if(!d.focus)return;const e=document.getElementById(d.focus);if(d.value!==undefined)e.value=d.value;e.focus();e.setSelectionRange?.(e.value.length,e.value.length);if(d.scroll!==undefined)scrollTo(0,document.body.scrollHeight)})</script>`
+const FOCUS_SCRIPT = `<script>addEventListener('load',()=>{const d=document.body.dataset;if(d.find!==undefined){const q=d.find.toLowerCase(),r=[];for(const p of document.querySelectorAll('.d-title,.d-check,.note-text')){const w=document.createTreeWalker(p,NodeFilter.SHOW_TEXT),gs=new Map;for(let n=w.nextNode();n;n=w.nextNode()){let b=n.parentElement.closest('p,li,td,th,h1,h2,h3,h4,h5,h6,pre,blockquote');if(!b||!p.contains(b))b=p;gs.set(b,[...(gs.get(b)||[]),n])}for(const ns of gs.values()){const t=ns.map(n=>n.data).join('').toLowerCase();for(let i=q?t.indexOf(q):-1;i>=0;i=t.indexOf(q,i+q.length)){let o=0,g=document.createRange();for(const n of ns){const l=n.data.length;if(i>=o&&i<o+l)g.setStart(n,i-o);if(i+q.length>o&&i+q.length<=o+l){g.setEnd(n,i+q.length-o);break}o+=l}r.push(g)}}}const k=Math.min(Number(d.findAt||0),Math.max(r.length-1,0));if(r.length){CSS.highlights.set('find-match',new Highlight(...r));CSS.highlights.set('find-current',new Highlight(r[k]))}document.getElementById('find-count').textContent=r.length?k+1+' of '+r.length:'No matches'}if(!d.focus)return;const e=document.getElementById(d.focus);if(d.value!==undefined)e.value=d.value;e.focus();e.setSelectionRange?.(e.value.length,e.value.length);if(d.scroll!==undefined)scrollTo(0,document.body.scrollHeight)})</script>`
 
 /** Marks the field to focus on the body (HTML-escaped) and adds the script. */
 function finish(html: string, f?: Focus): string {
   const attrs = f
-    ? ` data-focus="${v.esc(f.id)}"${f.value !== undefined ? ` data-value="${v.esc(f.value)}"` : ''}${f.scroll ? ' data-scroll' : ''}`
+    ? ` data-focus="${v.esc(f.id)}"${f.value !== undefined ? ` data-value="${v.esc(f.value)}"` : ''}${f.scroll ? ' data-scroll' : ''}${f.find !== undefined ? ` data-find="${v.esc(f.find)}" data-find-at="${f.findAt ?? 0}"` : ''}`
     : ''
   const body = /<body class="[^"]*"/.exec(html)
   if (!body) throw new Error('the page has no body')
@@ -400,6 +415,36 @@ export function renderPages(cssUrl: string): Page[] {
       }),
     ),
     page(
+      'detail-find',
+      360,
+      1300,
+      'id="find-input"',
+      sidebar({
+        detail: d(findCard, { find: { query: 'settings' } }),
+        focus: { id: 'find-input', find: 'settings', findAt: 2 },
+      }),
+    ),
+    page(
+      'detail-find-spanning',
+      360,
+      1300,
+      'id="find-input"',
+      sidebar({
+        detail: d(findCard, { find: { query: 'settings form' } }),
+        focus: { id: 'find-input', find: 'settings form', findAt: 1 },
+      }),
+    ),
+    page(
+      'detail-find-none',
+      360,
+      900,
+      'id="find-input"',
+      sidebar({
+        detail: d(findCard, { find: { query: 'zzz' } }),
+        focus: { id: 'find-input', find: 'zzz' },
+      }),
+    ),
+    page(
       'detail-done-verdict',
       360,
       900,
@@ -439,6 +484,17 @@ export function renderPages(cssUrl: string): Page[] {
         open: 'web-4',
         detail: d(detailCard, { surface: 'tab' }),
         focus: { id: 'note-draft' },
+      }),
+    ),
+    page(
+      'tab-detail-find',
+      1280,
+      1000,
+      'id="find-input"',
+      tab({
+        open: 'web-4',
+        detail: d(findCard, { surface: 'tab', find: { query: 'settings' } }),
+        focus: { id: 'find-input', find: 'settings', findAt: 0 },
       }),
     ),
     page(

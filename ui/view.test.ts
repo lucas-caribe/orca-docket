@@ -613,3 +613,15 @@ test('the footer button takes focus back after a press repaints it, until focus 
   assert.deepEqual(footFocus('other', true, true), { focus: false, pending: false })
   assert.deepEqual(footFocus('body', false, true), { focus: false, pending: false })
 })
+
+test('the find bar is in the detail only while open, labelled, with its query escaped', () => {
+  const c = card('web-1', 'pending')
+  assert.ok(!detailHtml([c], c, detail).includes('find-input'))
+  const h = detailHtml([c], c, { ...detail, find: { query: '"<b>' } })
+  assert.ok(h.includes('value="&quot;&lt;b&gt;"'))
+  assert.ok(h.includes('aria-label="Find in card"'))
+  assert.ok(h.includes('id="find-count" class="find-count" aria-live="polite"'))
+  assert.ok(h.includes('aria-label="Previous match"') && h.includes('(Shift+Enter)'))
+  assert.ok(h.includes('aria-label="Next match"') && h.includes('title="Next match (Enter)"'))
+  assert.ok(h.includes('aria-label="Close find"'))
+})

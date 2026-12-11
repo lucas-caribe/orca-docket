@@ -126,3 +126,17 @@ test('the Search button is pressed while the search row is open', () => {
     assert.ok(html(name).includes('aria-pressed="true"'), name)
   assert.ok(html('sidebar-list').includes('aria-pressed="false"'))
 })
+
+test('the find states carry the query as a data attribute, never in the script', () => {
+  for (const name of [
+    'detail-find',
+    'detail-find-spanning',
+    'detail-find-none',
+    'tab-detail-find',
+  ]) {
+    const h = html(name)
+    assert.ok(/data-find="(settings|settings form|zzz)"/.test(h), name)
+    assert.ok(h.includes('id="find-count"'), name)
+    assert.ok(!/settings|zzz/.test(scripts(h).join()), name)
+  }
+})
