@@ -361,22 +361,17 @@ else if (a[0] === 'show') console.log(JSON.stringify(full(b.cards.find((c) => c.
   await worker.deactivate()
 })
 
-test('docket.openTab opens the placeholder at the board root, writing it and its .gitignore when missing', async () => {
+test('docket.openTab opens the placeholder in the workspace folder itself, writing it and its .gitignore when missing', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'board-open-')))
-  const sub = join(root, 'sub')
-  mkdirSync(sub)
   register(root)
   writeFileSync(join(root, 'notes.md'), '')
   const placeholder = join(root, '.orca-docket', 'Orca Docket')
-  // The focused workspace is a subfolder; the placeholder sits at the registered root, opened through
-  // the deepest workspace that holds it.
   const workspaces: Ws[] = [
     { id: 'w-root', kind: 'folder', name: 'root', path: root, branch: null, hostId: 'local' },
-    { id: 'w-sub', kind: 'folder', name: 'sub', path: sub, branch: null, hostId: 'local' },
   ]
-  const host = hostOf(workspaces, () => 'w-sub', { 'editor.open': () => ({ opened: true }) })
+  const host = hostOf(workspaces, () => 'w-root', { 'editor.open': () => ({ opened: true }) })
   const worker = await mountWorker(stubbed, { host })
-  // A path from the page is ignored: only the placeholder of the focused workspace's board opens.
+  // A path from the page is ignored: only the focused workspace's own placeholder opens.
   await worker.request('docket.openTab', { path: join(root, 'notes.md') } as any)
   assert.deepEqual(JSON.parse(readFileSync(placeholder, 'utf8')).root, root)
   assert.equal(readFileSync(join(root, '.orca-docket', '.gitignore'), 'utf8'), '*\n')
@@ -389,6 +384,41 @@ test('docket.openTab opens the placeholder at the board root, writing it and its
   await worker.request('docket.openTab')
   assert.equal(JSON.parse(readFileSync(placeholder, 'utf8')).root, root)
   assert.equal(readFileSync(join(root, '.orca-docket', '.gitignore'), 'utf8'), '*\n# mine\n')
+  await worker.deactivate()
+})
+
+test('docket.openTab in a folder below a registered one writes its own placeholder naming the parent, and creates no board', async () => {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'board-parent-')))
+  const child = join(parent, 'camp', 'workspace')
+  mkdirSync(child, { recursive: true })
+  register(parent)
+  const log = join(parent, 'calls.json')
+  writeFileSync(CLI, `#!/bin/sh\necho "$1" >> ${JSON.stringify(log)}\n`)
+  chmodSync(CLI, 0o755)
+  // The parent is not an Orca workspace: only the child is.
+  const workspaces: Ws[] = [
+    {
+      id: 'w-child',
+      kind: 'folder',
+      name: 'workspace',
+      path: child,
+      branch: null,
+      hostId: 'local',
+    },
+  ]
+  const host = hostOf(workspaces, () => 'w-child', { 'editor.open': () => ({ opened: true }) })
+  const worker = await mountWorker(stubbed, { host })
+  await worker.request('docket.openTab')
+  assert.equal(existsSync(log), false)
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(child, '.orca-docket', 'Orca Docket'), 'utf8')).root,
+    parent,
+  )
+  assert.equal(readFileSync(join(child, '.orca-docket', '.gitignore'), 'utf8'), '*\n')
+  assert.equal(existsSync(join(parent, '.orca-docket')), false)
+  assert.deepEqual(host.callsOf('editor.open'), [
+    { workspaceId: 'w-child', path: '.orca-docket/Orca Docket' },
+  ])
   await worker.deactivate()
 })
 
@@ -440,7 +470,7 @@ if (a[0] === 'list') console.log(JSON.stringify({ updated: 'i', cards: [] }))
   await worker.deactivate()
 })
 
-test('overlapping docket.openTab requests share one run: one init, one open, no error', async () => {
+test('overlapping docket.openTab requests run one after another: one init, both open the same placeholder, no error', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'board-open-twice-')))
   const log = join(root, 'calls.json')
   writeFileSync(
@@ -474,29 +504,80 @@ if (a[0] === 'list') console.log(JSON.stringify({ updated: 'i', cards: [] }))
   ])
   const inits = JSON.parse(readFileSync(log, 'utf8')).filter((a: string[]) => a[0] === 'init')
   assert.equal(inits.length, 1)
-  assert.equal(host.callsOf('editor.open').length, 1)
+  assert.deepEqual(host.callsOf('editor.open'), [
+    { workspaceId: 'w-twice', path: '.orca-docket/Orca Docket' },
+    { workspaceId: 'w-twice', path: '.orca-docket/Orca Docket' },
+  ])
   await worker.deactivate()
 })
 
-test('docket.openTab opens the board of a registered parent folder without creating one', async () => {
-  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'board-parent-')))
-  const child = join(parent, 'repo')
-  mkdirSync(child)
-  register(parent)
-  const log = join(parent, 'calls.json')
-  writeFileSync(CLI, `#!/bin/sh\necho "$1" >> ${JSON.stringify(log)}\n`)
+/** A stand-in CLI whose init registers its working folder as `name`; it logs each call to `log`. */
+function initStub(log: string, name: string) {
+  writeFileSync(
+    CLI,
+    `#!/usr/bin/env node
+const fs = require('fs'); const a = process.argv.slice(2)
+const calls = fs.existsSync(${JSON.stringify(log)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(log)})) : []
+calls.push(a); fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(calls))
+if (a[0] === 'init') {
+  const reg = process.env.DOCKET_HOME + '/registry.json'
+  const all = fs.existsSync(reg) ? JSON.parse(fs.readFileSync(reg)) : {}
+  fs.writeFileSync(reg, JSON.stringify({ ...all, [process.cwd()]: ${JSON.stringify(name)} }))
+  fs.writeFileSync(process.env.DOCKET_HOME + '/' + ${JSON.stringify(name)} + '.json', JSON.stringify({ updated: 'i', cards: [] }))
+}
+if (a[0] === 'list') console.log(JSON.stringify({ updated: 'i', cards: [] }))
+`,
+  )
   chmodSync(CLI, 0o755)
+}
+
+/** Two local folders: A has no board, B has a registered one. Focus is A until A's init has run, then B. */
+function focusMovesDuringInit() {
+  const a = realpathSync(mkdtempSync(join(tmpdir(), 'board-focus-a-')))
+  const b = realpathSync(mkdtempSync(join(tmpdir(), 'board-focus-b-')))
+  const bBoard = register(b, JSON.stringify({ updated: 'b', cards: [] }), 'b-ws')
+  const log = join(a, 'calls.json')
+  initStub(log, 'a-ws')
+  const ran = () =>
+    existsSync(log) && JSON.parse(readFileSync(log, 'utf8')).some((c: string[]) => c[0] === 'init')
   const workspaces: Ws[] = [
-    { id: 'w-parent', kind: 'folder', name: 'parent', path: parent, branch: null, hostId: 'local' },
-    { id: 'w-child', kind: 'folder', name: 'repo', path: child, branch: null, hostId: 'local' },
+    { id: 'w-a', kind: 'folder', name: 'a', path: a, branch: null, hostId: 'local' },
+    { id: 'w-b', kind: 'folder', name: 'b', path: b, branch: null, hostId: 'local' },
   ]
-  const host = hostOf(workspaces, () => 'w-child', { 'editor.open': () => ({ opened: true }) })
+  const host = hostOf(workspaces, () => (ran() ? 'w-b' : 'w-a'), {
+    'editor.open': () => ({ opened: true }),
+  })
+  return { host, a, b, bBoard, aBoard: join(STORE, 'a-ws.json') }
+}
+
+test('docket.openTab keeps the workspace it resolved when focus moves during init', async () => {
+  const { host, a, aBoard } = focusMovesDuringInit()
   const worker = await mountWorker(stubbed, { host })
-  await worker.request('docket.openTab')
-  assert.equal(existsSync(log), false)
+  const opened: any = await worker.request('docket.openTab')
+  assert.deepEqual(opened, { opened: true, workspaceId: 'w-a' })
   assert.deepEqual(host.callsOf('editor.open'), [
-    { workspaceId: 'w-parent', path: '.orca-docket/Orca Docket' },
+    { workspaceId: 'w-a', path: '.orca-docket/Orca Docket' },
   ])
+  assert.equal(JSON.parse(readFileSync(join(a, '.orca-docket', 'Orca Docket'), 'utf8')).root, a)
+  const changed = worker.posts.filter((p) => p.event === 'docket.changed')
+  assert.equal(changed.length, 1)
+  assert.equal((changed[0].payload as any).board, aBoard)
+  await worker.deactivate()
+})
+
+test('a docket.openTab request after focus moved opens its own workspace, not the earlier result', async () => {
+  const { host, b, bBoard } = focusMovesDuringInit()
+  const worker = await mountWorker(stubbed, { host })
+  const both = await Promise.all([
+    worker.request('docket.openTab'),
+    worker.request('docket.openTab'),
+  ])
+  assert.deepEqual(both, [
+    { opened: true, workspaceId: 'w-a' },
+    { opened: true, workspaceId: 'w-b' },
+  ])
+  assert.equal(JSON.parse(readFileSync(join(b, '.orca-docket', 'Orca Docket'), 'utf8')).root, b)
+  assert.equal(((await worker.request('docket.list')) as any).board.file, bBoard)
   await worker.deactivate()
 })
 
@@ -739,13 +820,13 @@ test('the placeholder never writes through a symlink', () => {
   mkdirSync(join(root, '.orca-docket'))
   symlinkSync(target, join(root, '.orca-docket', 'Orca Docket'))
   symlinkSync(target, join(root, '.orca-docket', '.gitignore'))
-  const file = main.writePlaceholder(root)
+  const file = main.writePlaceholder(root, root)
   assert.equal(readFileSync(target, 'utf8'), 'keep')
   assert.equal(lstatSync(file).isSymbolicLink(), false)
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).root, root)
   const other = realpathSync(mkdtempSync(join(tmpdir(), 'board-link-')))
   symlinkSync(root, join(other, '.orca-docket'))
-  assert.throws(() => main.writePlaceholder(other), /is a symlink/)
+  assert.throws(() => main.writePlaceholder(other, other), /is a symlink/)
 })
 
 test('a registered board whose file is missing says so in plain words', async () => {

@@ -113,8 +113,9 @@ export function defaultStore(env: Record<string, string | undefined> = process.e
   return home
 }
 
-/** The tab placeholder: `<root>/.orca-docket/Orca Docket` (the manifest's customEditors filename),
- * in a folder whose .gitignore keeps it out of git. It holds the root, which binds the tab. */
+/** The tab placeholder: `<folder>/.orca-docket/Orca Docket` (the manifest's customEditors filename),
+ * in a folder whose .gitignore keeps it out of git. It holds the root of a board, which binds the
+ * tab. The folder is a registered root or a workspace folder below one. */
 export const PLACEHOLDER_DIR = '.orca-docket'
 export const PLACEHOLDER = 'Orca Docket'
 export const placeholderText = (root: string): string =>
@@ -193,22 +194,22 @@ export function findCli(): string {
 const isLocal = (w: { hostId: string | null }) => w.hostId === null || w.hostId === 'local'
 
 /** `cli` is for tests only: Orca calls activate(orca), so the bundled CLI is what runs. */
-/** Writes `<root>/.orca-docket/Orca Docket` when it is missing or names another folder, and the
- * folder's .gitignore (`*`) when missing; answers the placeholder's path. */
-export function writePlaceholder(root: string): string {
+/** Writes `<folder>/.orca-docket/Orca Docket` naming the board root `root` when it is missing or
+ * names another root, and the folder's .gitignore (`*`) when missing; answers the placeholder's path. */
+export function writePlaceholder(folder: string, root: string): string {
   // No write follows a symlink: the folder must be a real one, the .gitignore is created only when
   // nothing has its name (O_EXCL), and the placeholder replaces whatever has its name by a rename.
-  const folder = join(root, PLACEHOLDER_DIR)
-  if (lstatOrNull(folder)?.isSymbolicLink())
-    throw new Error(`${folder} is a symlink: remove it and try again`)
-  mkdirSync(folder, { recursive: true })
+  const dir = join(folder, PLACEHOLDER_DIR)
+  if (lstatOrNull(dir)?.isSymbolicLink())
+    throw new Error(`${dir} is a symlink: remove it and try again`)
+  mkdirSync(dir, { recursive: true })
   try {
-    writeFileSync(join(folder, '.gitignore'), '*\n', { flag: 'wx' })
+    writeFileSync(join(dir, '.gitignore'), '*\n', { flag: 'wx' })
   } catch (raw) {
     const e = raw as Failure
     if (e?.code !== 'EEXIST') throw e
   }
-  const file = join(folder, PLACEHOLDER)
+  const file = join(dir, PLACEHOLDER)
   let named: unknown = null
   if (lstatOrNull(file)?.isFile()) {
     try {
@@ -216,7 +217,7 @@ export function writePlaceholder(root: string): string {
     } catch {}
   }
   if (named !== root) {
-    const tmp = join(folder, `.placeholder.${process.pid}.${randomBytes(6).toString('hex')}`)
+    const tmp = join(dir, `.placeholder.${process.pid}.${randomBytes(6).toString('hex')}`)
     writeFileSync(tmp, placeholderText(root), { flag: 'wx' })
     renameSync(tmp, file)
   }
@@ -305,7 +306,10 @@ export default function activate(
 
   /** The focused workspace, as `workspace.list` names it (it holds the path), with the name of the
    * repo its folder belongs to when it is on this machine (src/repo.ts: a worktree names its repo). */
-  async function focused(): Promise<NonNullable<Where['workspace']> | null> {
+  async function focusedEntry(): Promise<{
+    id: string
+    workspace: NonNullable<Where['workspace']>
+  } | null> {
     const ctx = await orca.host.call('workspace.readContext')
     if (!ctx?.workspaceId) return null
     const { workspaces } = await orca.host.call('workspace.list')
@@ -313,19 +317,28 @@ export default function activate(
     if (!w) return null
     const local = isLocal(w)
     return {
-      name: w.name || ctx.displayName,
-      root: w.path,
-      local,
-      repo: local ? repoNameOf(w.path) : null,
+      id: w.id,
+      workspace: {
+        name: w.name || ctx.displayName,
+        root: w.path,
+        local,
+        repo: local ? repoNameOf(w.path) : null,
+      },
     }
   }
+  const focused = async () => (await focusedEntry())?.workspace ?? null
 
   /** The focused workspace's board, when that workspace is on this machine. */
   async function focusedBoard(): Promise<{
     board: Resolved | null
     workspace: Where['workspace']
   }> {
-    const workspace = await focused()
+    return boardOfWorkspace(await focused())
+  }
+  function boardOfWorkspace(workspace: Where['workspace']): {
+    board: Resolved | null
+    workspace: Where['workspace']
+  } {
     const board = remember(workspace?.local ? boardOf(home(), workspace.root) : null)
     // The folder below the board's root, which may name a project (ui/model.ts projectForWorkspace).
     return {
@@ -608,55 +621,51 @@ export default function activate(
     return { mtime: mtimeOf(b), board: b?.file ?? null }
   })
 
-  // Create the board: `docket init` in the focused workspace's folder, only when no board sits at or
-  // above it. The folder comes from Orca, never from the page.
-  async function createBoard() {
+  // Create the board: `docket init` in the given workspace's folder, which the caller resolved from
+  // focus once. The board is read back from that same folder, never from focus.
+  async function createBoard(workspace: Where['workspace']): Promise<Resolved> {
     touch()
+    if (!workspace) throw new Error('No workspace is focused')
+    if (!workspace.local)
+      throw new Error('Boards are local only: this workspace is on another host')
+    await boardRaw(null, ['init'], workspace.root)
+    const board = remember(boardOf(home(), workspace.root))
+    if (!board) throw new Error('docket init ran but no board was found')
+    lastBoard = board.file
+    last = mtimeOf(board)
+    orca.panels.post('docket.changed', { mtime: last, board: board.file })
+    return board
+  }
+  // Create board here: only when no board sits at or above the focused workspace's folder. The folder
+  // comes from Orca, never from the page.
+  orca.panels.handle('docket.init', async () => {
     const w = await where()
     if (w.board) throw new Error(`This workspace already has a board: ${w.board.file}`)
-    if (!w.workspace) throw new Error('No workspace is focused')
-    if (!w.workspace.local)
-      throw new Error('Boards are local only: this workspace is on another host')
-    await boardRaw(null, ['init'], w.workspace.root)
-    const after = await where()
-    if (!after.board) throw new Error('docket init ran but no board was found')
-    lastBoard = after.board.file
-    last = mtimeOf(resolvedOf(after))
-    orca.panels.post('docket.changed', { mtime: last, board: after.board.file })
-    return after.board
-  }
-  orca.panels.handle('docket.init', async () => ({ board: await createBoard() }))
+    return { board: ref(await createBoard(w.workspace)) }
+  })
 
-  // Orca Docket: Open. Opens the placeholder at the root of the focused workspace's board, creating
-  // the board first when none sits at or above the workspace. The placeholder (and its folder's
-  // .gitignore) is written when it is missing or names another folder. editor.open takes a path
-  // relative to a workspace and refuses one outside it, so the file must sit inside a workspace
-  // folder: pick the deepest local workspace that holds it.
+  // Orca Docket: Open. Opens the board in a tab on the placeholder in the focused workspace's own
+  // folder, creating the board first when none sits at or above the workspace. The placeholder (and
+  // its folder's .gitignore) is written when it is missing or names another board root, so the tab
+  // always opens inside the focused workspace, whether its folder is the board's root or below it.
   async function openTab() {
-    const b = (await focusedBoard()).board ?? (await createBoard())
-    const file = writePlaceholder(b.root)
-    const { workspaces } = await orca.host.call('workspace.list')
-    const inside = workspaces
-      .filter((w) => isLocal(w))
-      .map((w) => ({ id: w.id, path: real(w.path) }))
-      .filter((w) => file.startsWith(w.path.replace(/\/+$/, '') + '/'))
-      .sort((a, b) => b.path.length - a.path.length)[0]
-    if (!inside)
-      throw new Error(
-        `${file} is not inside any Orca workspace. Add its folder in Orca as a folder workspace, then try again.`,
-      )
+    const focus = await focusedEntry()
+    if (!focus) throw new Error('No workspace is focused')
+    const b = boardOfWorkspace(focus.workspace).board ?? (await createBoard(focus.workspace))
+    writePlaceholder(real(focus.workspace.root), b.root)
     await orca.host.call('editor.open', {
-      workspaceId: inside.id,
-      path: file.slice(inside.path.replace(/\/+$/, '').length + 1),
+      workspaceId: focus.id,
+      path: `${PLACEHOLDER_DIR}/${PLACEHOLDER}`,
     })
-    return { opened: true as const, workspaceId: inside.id }
+    return { opened: true as const, workspaceId: focus.id }
   }
-  // Overlapping requests (a double click) share one run, so the second never meets the board the
-  // first just created.
-  let opening: ReturnType<typeof openTab> | null = null
+  // Requests run one after another, each resolving the focused workspace when its turn comes, so a
+  // double click creates the board once and a request after focus moved opens its own workspace's board.
+  let opening: Promise<unknown> = Promise.resolve()
   orca.panels.handle('docket.openTab', () => {
-    opening ??= openTab().finally(() => (opening = null))
-    return opening
+    const run = opening.then(openTab, openTab)
+    opening = run.catch(() => undefined)
+    return run
   })
 
   // Send to agent. The page names a card, a board this worker resolved and a target; the worker reads
