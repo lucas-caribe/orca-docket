@@ -1,0 +1,88 @@
+# Orca Docket: working on the plugin's code
+
+An Orca plugin (id `docket`): a board of cards for the work agents do, a Python CLI over it, and a
+sidebar and kanban tab in Orca. Orca transpiles the TypeScript when it loads, so there is no build step.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `cli/docket` | The board CLI's entry point, a short Python file with no extension, run in isolated mode (`-I`). It adds only its own folder to `sys.path`. Boards live in its central store. |
+| `cli/docket_cli/` | The CLI's package: `cli.py` (argument parsing, dispatch), `commands.py` (one function per command), `folders.py` (init, link, unlink, where), `storage.py` (store, registry, board files, lock, tab placeholder), `model.py` (statuses, cards, phases), `views.py` (list and show output), `texts.py` (help and PRIME texts). |
+| `src/worker.ts` | The plugin's worker: finds boards, runs the CLI for the pages, sends cards to agents, watches the board file. It runs in Node with the user's access. |
+| `src/agents.ts`, `src/send.ts` | The launcher and Claude skill written for agents; Send to agent. |
+| `src/protocol.ts` | Types shared by the worker and the pages. |
+| `ui/` | The sandboxed pages: the sidebar (`sidebar.html`) and the kanban tab (`docket.html`), with `app.ts`, `store.ts`, `view.ts`, `model.ts` and the fonts. |
+| `scripts/` | `agent-checks.sh`, the live check with fresh Claude sessions. |
+| `images/`, `icons/` | Store listing images and panel icons. |
+| `.orca/`, `node_modules/` | Generated (`orca plugin types .`, `npm install`) and ignored. Dev tools only: the plugin needs neither at runtime. |
+
+Tests sit beside the code as `*.test.ts`.
+
+## Commands
+
+Use the Orca CLI shim, `~/.config/orca/linux-orca-cli-shim/orca`. `/usr/bin/orca` is the GNOME screen
+reader. `npm run test` and `npm run check` use the shim (`ORCA_CLI` overrides its path).
+
+```sh
+npm install              # dev tools and the pre-commit hook (husky, lint-staged)
+npm run check            # lint, format check, types, shellcheck, orca plugin test .
+npm run format           # Prettier and ruff format, in place
+npm run lint:fix         # ESLint and ruff, with fixes
+orca plugin test .       # the tests alone
+scripts/agent-checks.sh  # live check, see below
+```
+
+`npm run check` needs `ruff` and `shellcheck` on PATH (`uv tool install ruff shellcheck-py`). Without
+`shellcheck` the launcher test skips with a message.
+
+`scripts/agent-checks.sh [--model haiku|sonnet|opus]` starts several real `claude` sessions in
+throwaway repos, so it spends tokens and takes minutes. Run it after changing the skill, `docket prime`
+or the launcher, not on every edit.
+
+Tools: ESLint (flat config, typescript-eslint) and Prettier for `src/` and `ui/`, `tsc --noEmit`, ruff
+for `cli/docket` and `cli/docket_cli/`, shellcheck for `scripts/*.sh`. The pre-commit hook fixes and checks the staged files.
+
+CI runs `npm run check` and `orca plugin validate .` against Orca's desktop package on every push and pull
+request; its Orca version is pinned in `.github/workflows/ci.yml`. CodeQL and Dependabot run on GitHub.
+
+## Conventions
+
+- No dashes in prose (em or en); use a comma, colon, parentheses or a new sentence.
+- Tests never touch `~/.claude/skills`, `~/.local/share/orca-docket`, real sessions or real terminals.
+  They set `HOME` and `DOCKET_HOME` to temporary folders and use stand-ins for the host.
+- A change to what reaches a terminal or agent, how agent-written text is rendered, or file deletion
+  gets an independent review before it merges.
+
+## Branches and pull requests
+
+- Work goes on a branch off `main` named `<type>/<topic>`: `feat`, `fix`, `refactor`, `docs`, `ci` or `chore`, then
+  two or three words in kebab case, such as `fix/search-padding` or `feat/optional-verdict`.
+- Every branch lands through a pull request. CI and CodeQL must pass, and CodeRabbit reviews it.
+- The title is one imperative line, like a commit subject. The body says what changed and why in a few lines, then how
+  it was checked. Leave out how the work went and any tool footers.
+
+## Loading the plugin in Orca
+
+```sh
+orca plugin dev watch .              # load this folder; prints logs and reloads
+orca plugin dev reload .             # after a code edit; the approval stays
+orca plugin dev reload . --approve   # when the manifest asks for new access
+orca plugin validate . && orca plugin check .
+```
+
+Orca asks the user to approve the access first (fingerprints look like `ap1-...`). The manifest
+(`orca-plugin.json`) holds seven grants:
+
+| Grant | Used for |
+|---|---|
+| `trusted-worker` | The worker runs in Node with the user's access: it runs the CLI, reads and writes the store and the board's placeholder, and writes the launcher and skill. |
+| `storage:own` | The plugin's own key-value storage, for instance whether the agent skill was removed on purpose. |
+| `workspace:read` | `workspace.list` and `workspace.readContext`: the focused workspace and its folder, to find its board. |
+| `workspace:write` | `editor.open` (opening the kanban tab on the board's placeholder file) and `terminal.focus` (showing an agent's terminal). |
+| `agent:launch` | `agent.launch`: Send to agent starting a new agent with the card's prompt. |
+| `agent:read` | `agents.list`: the terminal agents and their states, as Send to agent's targets. |
+| `terminal:send` | `terminal.sendText`: typing the prompt into an idle agent's terminal. |
+
+The sidebar panel and the kanban tab (opened on `<root>/.orca-docket/Orca Docket`, a self-ignoring
+placeholder that names its folder) show the board of the focused workspace.

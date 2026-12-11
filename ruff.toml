@@ -1,0 +1,18 @@
+# The CLI entry point has no .py extension, so it is named here; the package is named too.
+line-length = 100
+target-version = "py312"
+extend-include = ["cli/docket", "cli/docket_cli/*.py"]
+extend-exclude = ["*.md"]
+
+[lint]
+# pycodestyle, pyflakes, mccabe, isort
+select = ["E", "F", "W", "C90", "I"]
+ignore = ["E501", "F405"]
+
+[lint.mccabe]
+max-complexity = 18
+
+[lint.isort]
+combine-as-imports = true
+section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
+default-section = "third-party"

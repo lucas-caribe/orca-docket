@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orca Docket</title>
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body class="surface-sidebar">
+    <main class="app">
+      <section id="list-view">
+        <header class="head">
+          <div id="picker" class="head-picker"></div>
+          <div class="head-actions">
+            <button
+              id="open-tab"
+              class="icon-btn"
+              type="button"
+              title="Open the board in a tab"
+              aria-label="Open the board in a tab"
+            >
+              <span data-icon="openTab"></span>
+            </button>
+            <button
+              id="search-toggle"
+              class="icon-btn"
+              type="button"
+              title="Search (/)"
+              aria-label="Search"
+              aria-pressed="false"
+            >
+              <span data-icon="search"></span>
+            </button>
+            <button
+              id="refresh"
+              class="icon-btn"
+              type="button"
+              title="Refresh"
+              aria-label="Refresh"
+            >
+              <span data-icon="refresh"></span>
+            </button>
+          </div>
+        </header>
+        <div id="summary"></div>
+        <label id="search-row" class="search" hidden>
+          <span data-icon="search"></span>
+          <input
+            id="search"
+            type="search"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Search cards"
+            aria-label="Search cards"
+          />
+          <kbd>/</kbd>
+        </label>
+        <div id="tabs" class="toolbar"></div>
+        <div id="error-slot"></div>
+        <div id="list" class="list" aria-live="polite"></div>
+        <footer id="foot" class="foot"></footer>
+      </section>
+      <section id="detail-view" hidden></section>
+    </main>
+    <script type="module" src="./sidebar.ts"></script>
+  </body>
+</html>

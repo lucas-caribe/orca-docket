@@ -1,0 +1,94 @@
+{
+  "manifestVersion": 2,
+  "id": "docket",
+  "name": "Orca Docket",
+  "version": "0.1.0",
+  "description": "With agents doing the work, the hard part is knowing where it stands. Orca Docket is the board they keep for you.",
+  "author": {
+    "name": "Lucas Caribé",
+    "url": "https://github.com/lucas-caribe"
+  },
+  "repository": "https://github.com/lucas-caribe/orca-docket",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.webp",
+    "alt": "The Orca Docket icon, name and the tagline \"Stop asking agents for status\" beside the kanban tab of a demo board"
+  },
+  "screenshots": [
+    {
+      "path": "images/plans.webp",
+      "alt": "An agent chat turning docs/launch-plan.md into four cards in phase 3, beside the kanban tab showing them under Pending on the demo project web",
+      "caption": "Your plans become cards"
+    },
+    {
+      "path": "images/cli.webp",
+      "alt": "A terminal where an agent reads card web-7, adds a note and moves it to review, beside the panel showing that card in review with the note",
+      "caption": "The agent updates its own card"
+    },
+    {
+      "path": "images/send-to-agent.webp",
+      "alt": "A card's detail with Send to agent open: an idle chat picked as the target and the one-line prompt that names the card and the docket command",
+      "caption": "Delegate a card without writing a prompt"
+    },
+    {
+      "path": "images/board.webp",
+      "alt": "The kanban tab on the demo project web: its three phases on top, phase 2's progress bar, and cards under Pending, In progress, In review, Blocked and Done",
+      "caption": "See what's stuck before anyone asks"
+    },
+    {
+      "path": "images/sidebar.webp",
+      "alt": "The sidebar panel on the demo project web: its phase steps, the phase bar and the cards in progress",
+      "caption": "It follows whatever you're working on"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "docket",
+        "title": "Orca Docket",
+        "icon": {
+          "path": "M5 2.25 H19 A2.75 2.75 0 0 1 21.75 5 V19 A2.75 2.75 0 0 1 19 21.75 H5 A2.75 2.75 0 0 1 2.25 19 V5 A2.75 2.75 0 0 1 5 2.25 Z M5 3.75 A1.25 1.25 0 0 0 3.75 5 V19 A1.25 1.25 0 0 0 5 20.25 H19 A1.25 1.25 0 0 0 20.25 19 V5 A1.25 1.25 0 0 0 19 3.75 Z M7.25 7 A0.75 0.75 0 0 1 8.75 7 V14 A0.75 0.75 0 0 1 7.25 14 Z M11.25 7 A0.75 0.75 0 0 1 12.75 7 V11 A0.75 0.75 0 0 1 11.25 11 Z M15.25 7 A0.75 0.75 0 0 1 16.75 7 V16 A0.75 0.75 0 0 1 15.25 16 Z",
+          "mode": "fill"
+        },
+        "entry": "ui/sidebar.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "kanban",
+        "title": "Orca Docket",
+        "icon": "icons/docket-tab.png",
+        "filenames": ["Orca Docket"],
+        "entry": "ui/docket.html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "terminal:send"
+    }
+  ]
+}

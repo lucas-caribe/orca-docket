@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orca Docket</title>
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body class="surface-tab">
+    <header class="head">
+      <div id="picker" class="head-picker"></div>
+      <label class="search">
+        <span data-icon="search"></span>
+        <input
+          id="search"
+          type="search"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Search cards"
+          aria-label="Search cards"
+        />
+        <kbd>/</kbd>
+      </label>
+      <div id="summary" class="head-summary"></div>
+      <div class="head-actions">
+        <label class="toggle" title="Show the archived column">
+          <input id="archived" type="checkbox" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          Archived
+        </label>
+        <span id="updated" class="updated"></span>
+        <button id="refresh" class="icon-btn" type="button" title="Refresh" aria-label="Refresh">
+          <span data-icon="refresh"></span>
+        </button>
+      </div>
+    </header>
+    <div id="phases" class="ph-row"></div>
+    <div id="error-slot" class="error-slot"></div>
+    <div class="workspace">
+      <div id="board-frame" class="board-frame">
+        <main id="board" class="board" aria-live="polite"></main>
+        <div class="edge-fade is-start" aria-hidden="true"></div>
+        <div class="edge-fade is-end" aria-hidden="true"></div>
+        <button
+          id="scroll-start"
+          class="edge-btn is-start"
+          type="button"
+          title="Scroll to the start"
+          aria-label="Scroll to the start"
+        >
+          <span data-icon="chevronLeft"></span>
+        </button>
+        <button
+          id="scroll-end"
+          class="edge-btn is-end"
+          type="button"
+          title="Scroll to the end"
+          aria-label="Scroll to the end"
+        >
+          <span data-icon="chevronRight"></span>
+        </button>
+      </div>
+      <aside id="detail-view" class="pane" aria-label="Card detail" hidden></aside>
+    </div>
+    <script type="module" src="./docket.ts"></script>
+  </body>
+</html>

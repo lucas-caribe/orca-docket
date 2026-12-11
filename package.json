@@ -1,0 +1,38 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.15.32",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.2.0",
+    "globals": "17.15.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0"
+  },
+  "scripts": {
+    "prepare": "husky",
+    "check": "npm run lint && npm run format:check && npm run types && npm run shellcheck && npm run test",
+    "lint": "eslint . && ruff check",
+    "lint:fix": "eslint . --fix && ruff check --fix",
+    "format": "prettier --write . && ruff format",
+    "format:check": "prettier --check . && ruff format --check",
+    "types": "tsc --noEmit",
+    "shellcheck": "shellcheck scripts/*.sh",
+    "test": "\"${ORCA_CLI:-$HOME/.config/orca/linux-orca-cli-shim/orca}\" plugin test ."
+  },
+  "lint-staged": {
+    "*.ts": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{css,html,json,mjs}": "prettier --write",
+    "cli/{docket,docket_cli/*.py}": [
+      "ruff check --fix",
+      "ruff format"
+    ],
+    "scripts/*.sh": "shellcheck"
+  }
+}

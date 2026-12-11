@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  HUSKY: '0'
+  # Orca release that provides the `orca plugin` commands. The plugin needs Orca >= 1.4.291.
+  ORCA_VERSION: 1.4.305
+  # SHA-256 of orca-ide_<ORCA_VERSION>_amd64.deb. Update it together with ORCA_VERSION.
+  ORCA_DEB_SHA256: ebb3a1dc95db827de66fe40daa2a1edb520032d4f4ad388014a83c225d1ecf95
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install ruff and shellcheck
+        run: pip install ruff==0.17.5 shellcheck-py==0.11.0.1
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # The plugin commands and the plugin test runtime ship in the desktop package, not in the
+      # headless server build. The extracted package is cached by Orca version.
+      - name: Restore Orca
+        id: orca-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/orca
+          key: orca-${{ runner.os }}-${{ env.ORCA_VERSION }}-${{ env.ORCA_DEB_SHA256 }}
+
+      - name: Download Orca
+        if: steps.orca-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/orca.deb" \
+            "https://github.com/stablyai/orca/releases/download/v${ORCA_VERSION}/orca-ide_${ORCA_VERSION}_amd64.deb"
+          echo "${ORCA_DEB_SHA256}  $RUNNER_TEMP/orca.deb" | sha256sum --check
+          mkdir -p "$HOME/orca"
+          dpkg-deb -x "$RUNNER_TEMP/orca.deb" "$HOME/orca"
+          rm "$RUNNER_TEMP/orca.deb"
+
+      - name: Point the checks at Orca
+        run: echo "ORCA_CLI=$HOME/orca/opt/Orca/resources/bin/orca-ide" >> "$GITHUB_ENV"
+
+      - name: Show the Orca version
+        run: '"$ORCA_CLI" --version'
+
+      - name: Generate the plugin typings
+        run: '"$ORCA_CLI" plugin types .'
+
+      - name: Lint, format, types, shellcheck and tests
+        run: npm run check
+
+      - name: Validate the plugin manifest
+        run: '"$ORCA_CLI" plugin validate .'
