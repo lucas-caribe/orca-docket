@@ -49,8 +49,8 @@ Tools: ESLint (flat config, typescript-eslint) and Prettier for `src/` and `ui/`
 for `cli/docket` and `cli/docket_cli/`, shellcheck for `scripts/*.sh`. The pre-commit hook fixes and checks the staged files.
 
 CI runs `npm run check` and `orca plugin validate .` against Orca's desktop package on pull requests and on
-pushes to `main` and version tags; its Orca version is pinned in `.github/workflows/ci.yml`. CodeQL and
-Dependabot run on GitHub.
+pushes to `main` and version tags; its Orca version is pinned in `.github/workflows/ci.yml`. CodeQL, release-please
+(`.github/workflows/release.yml`) and Dependabot run on GitHub.
 
 ## Conventions
 
@@ -67,8 +67,20 @@ Dependabot run on GitHub.
 - Work goes on a branch off `main` named `<type>/<topic>`: `feat`, `fix`, `refactor`, `docs`, `ci` or `chore`, then
   two or three words in kebab case, such as `fix/search-padding` or `feat/optional-verdict`.
 - Every branch lands through a pull request. CI and CodeQL must pass, and CodeRabbit reviews it.
-- The title is one imperative line, like a commit subject. The body says what changed and why in a few lines, then how
-  it was checked. Leave out how the work went and any tool footers.
+- The title is `<type>: <imperative line>`, using the branch's type, for example `fix: Pad the search field`. The
+  squash commit takes the PR title as its subject. `feat` and `fix` are what reach the changelog and the version;
+  `feat!:` (or `fix!:`) marks a change that breaks existing boards or setups.
+- The body says what changed and why in a few lines, then how it was checked. Leave out how the work went and any tool
+  footers.
+
+## Releases
+
+release-please keeps a release PR open on `main` with the next version in `orca-plugin.json` and the `CHANGELOG.md`
+entries since the last release. Merging it tags `vX.Y.Z` and publishes the GitHub release, and Orca's Git installs move
+to that tag on `orca plugin update`. The version is never edited by hand.
+
+The workflow needs the `RELEASE_PLEASE_TOKEN` secret: a fine-grained token for this repository only, with read and write
+access to Contents and Pull requests. When it expires the workflow fails and the token is renewed.
 
 ## Loading the plugin in Orca
 
