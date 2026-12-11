@@ -4,6 +4,10 @@ import { assert, test } from 'orca/testing'
 import { renderPages } from './pages'
 
 const pages = renderPages('file:///app.css')
+// Tolerant of case, attributes and whitespace in the tags.
+const scripts = (h: string) =>
+  [...h.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)].map((m) => m[1])
+const scriptTags = (h: string) => h.match(/<script\b[^>]*>/gi) ?? []
 
 test('the preview has a page for each state, with distinct names', () => {
   assert.ok(pages.length >= 26)
@@ -13,13 +17,16 @@ test('the preview has a page for each state, with distinct names', () => {
 for (const p of pages) {
   test(`preview page ${p.name} renders and shows ${p.key}`, () => {
     assert.ok(p.html.includes(p.key), `${p.name} lacks ${p.key}`)
-    assert.ok(!p.html.includes('<script type="module"'), 'the page script is removed')
+    assert.deepEqual(scriptTags(p.html).slice(1), [], 'only the one inline script')
+    assert.ok(
+      scriptTags(p.html).every((t) => t === '<script>'),
+      'no module or external script',
+    )
     assert.ok(!/data-icon=/.test(p.html), 'every icon placeholder is filled')
   })
 }
 
 const html = (name: string) => pages.find((p) => p.name === name)!.html
-const scripts = (h: string) => [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
 const count = (h: string, tab: string) =>
   new RegExp(`data-tab="${tab}"[^>]*>[\\s\\S]*?<span class="n">(\\d+)`).exec(h)?.[1]
 

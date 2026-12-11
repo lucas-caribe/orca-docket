@@ -28,11 +28,14 @@ chrome=$(find_chrome) || {
   exit 1
 }
 
-cd "$repo"
 rm -rf "$out"
 mkdir -p "$out"
-node --experimental-strip-types --no-warnings --import ./scripts/preview/register.mjs \
-  scripts/preview/build.mjs "$out" "$filter"
+# From the repo root, so the loader path is relative and safe in a checkout path holding `#`.
+(
+  cd "$repo"
+  node --experimental-strip-types --no-warnings --import ./scripts/preview/register.mjs \
+    scripts/preview/build.mjs "$out" "$filter"
+)
 
 while read -r name w h url; do
   # --no-sandbox: unprivileged user namespaces may be off. The browser only opens the local
