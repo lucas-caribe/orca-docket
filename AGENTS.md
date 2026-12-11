@@ -43,8 +43,9 @@ or the launcher, not on every edit.
 Tools: ESLint (flat config, typescript-eslint) and Prettier for `src/` and `ui/`, `tsc --noEmit`, ruff
 for `cli/docket` and `cli/docket_cli/`, shellcheck for `scripts/*.sh`. The pre-commit hook fixes and checks the staged files.
 
-CI runs `npm run check` and `orca plugin validate .` against Orca's desktop package on every push and pull
-request; its Orca version is pinned in `.github/workflows/ci.yml`. CodeQL and Dependabot run on GitHub.
+CI runs `npm run check` and `orca plugin validate .` against Orca's desktop package on pull requests and on
+pushes to `main` and version tags; its Orca version is pinned in `.github/workflows/ci.yml`. CodeQL and
+Dependabot run on GitHub.
 
 ## Conventions
 
