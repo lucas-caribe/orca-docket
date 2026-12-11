@@ -13,5 +13,5 @@
       "node"
     ]
   },
-  "include": ["src", "ui"]
+  "include": ["src", "ui", "scripts"]
 }

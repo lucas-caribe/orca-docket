@@ -15,6 +15,7 @@
   "scripts": {
     "prepare": "husky",
     "check": "npm run lint && npm run format:check && npm run types && npm run shellcheck && npm run test",
+    "preview": "scripts/preview.sh",
     "lint": "eslint . && ruff check",
     "lint:fix": "eslint . --fix && ruff check --fix",
     "format": "prettier --write . && ruff format",
