@@ -32,6 +32,7 @@ import { createMenus } from './menu'
 import { createPick, isFollow, type Follow } from './follow'
 import { attachHScroll } from './hscroll'
 import { externalUrl } from './markdown'
+import { clearFind, findLabel, findRanges, findStep, paintFind } from './find'
 import { createStore, type Api } from './store'
 import {
   columnHtml,
@@ -429,6 +430,10 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
     view.hidden = !open
     document.body.classList.toggle('has-detail', open)
     if (surface === 'sidebar') $('list-view')!.hidden = open
+    if (find && (!open || find.id !== state.openId)) {
+      find = null
+      clearFind()
+    }
     if (!open) {
       paint(view, '')
       return
@@ -436,7 +441,8 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
     // Keep the caret where it was across a redraw.
     const active = document.activeElement as HTMLTextAreaElement | null
     const draft = active?.dataset?.draft
-    const sel = draft ? [active!.selectionStart, active!.selectionEnd] : null
+    const finding = active?.id === 'find-input'
+    const sel = draft || finding ? [active!.selectionStart, active!.selectionEnd] : null
     // A focused select or button of the detail keeps focus across the redraw too.
     const held =
       !draft && active && view.contains(active)
@@ -466,6 +472,7 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
           sending: state.sending,
           sent: state.sent,
           board: state.board?.file,
+          find: find ? { query: find.query } : null,
         })
       : detailSkeletonHtml(state.openId!, surface)
     if (paint(view, html)) {
@@ -479,9 +486,12 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
         wantFocus = null
       }
       const control = !target && !wantControl && held && view.querySelector<HTMLElement>(held)
-      if (control && !(control as HTMLButtonElement).disabled)
+      if (control && !(control as HTMLButtonElement).disabled) {
         control.focus({ preventScroll: true })
+        if (sel && finding) (control as HTMLInputElement).setSelectionRange(sel[0], sel[1])
+      }
     }
+    runFind(false)
     // A control asked for by the send flow, whether or not this render changed the markup (the
     // markup a send leaves may already be on screen when the request comes).
     const wanted = wantControl && view.querySelector<HTMLElement>(wantControl)
@@ -491,6 +501,65 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
     }
   }
   let footFocusPending = false
+
+  /** Find in the open card: the card it belongs to, the query, the current match and the element
+   * that had focus when the bar opened. */
+  let find: {
+    id: string
+    query: string
+    index: number
+    count: number
+    from: Element | null
+  } | null = null
+
+  /** Marks the matches of the query in the drawn detail and writes the count. */
+  function runFind(scroll: boolean) {
+    const view = $('detail-view')
+    if (!find || !view || !state.detail) return
+    const ranges = findRanges(view, find.query)
+    find.count = ranges.length
+    if (find.index >= ranges.length) find.index = 0
+    paintFind(ranges, find.index)
+    const count = $('find-count')
+    if (count) count.textContent = findLabel(ranges.length, find.index, find.query)
+    for (const b of view.querySelectorAll<HTMLButtonElement>(
+      '[data-action="find-prev"], [data-action="find-next"]',
+    ))
+      b.disabled = !ranges.length
+    if (scroll && ranges.length)
+      ranges[find.index].startContainer.parentElement?.scrollIntoView({ block: 'center' })
+  }
+
+  function openFind() {
+    if (!state.openId || !state.detail) return
+    if (!find || find.id !== state.openId) {
+      find = { id: state.openId, query: '', index: 0, count: 0, from: document.activeElement }
+      renderDetail()
+    }
+    const input = $<HTMLInputElement>('find-input')
+    input?.focus()
+    input?.select()
+  }
+
+  function stepFind(by: 1 | -1) {
+    if (!find?.count) return
+    find.index = findStep(find.count, find.index, by)
+    runFind(true)
+  }
+
+  /** Closes the bar. Focus goes back to where it was, or to the detail's own button. */
+  function closeFind(refocus = true) {
+    if (!find) return
+    const from = find.from
+    find = null
+    clearFind()
+    renderDetail()
+    if (!refocus) return
+    const back = from?.isConnected
+      ? from
+      : document.querySelector('#detail-view [data-action="back"]')
+    ;(back as HTMLElement | null)?.focus({ preventScroll: true })
+  }
   function render() {
     followFocus()
     renderHeader(state.cards ?? [])
@@ -537,6 +606,8 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
 
   function closeCard() {
     const id = state.openId
+    find = null
+    clearFind()
     store.closeDetail()
     save(openKey, null)
     render()
@@ -673,6 +744,11 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
         })
       case 'cancel-send':
         return cancelSend()
+      case 'find-prev':
+      case 'find-next':
+        return stepFind(t.dataset.action === 'find-next' ? 1 : -1)
+      case 'find-close':
+        return closeFind()
       case 'send':
         return void sendCard()
       case 'show-agent':
@@ -701,6 +777,11 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
     if (t.id === 'search') {
       ui.query = t.value
       return render()
+    }
+    if (t.id === 'find-input' && find) {
+      find.query = t.value
+      find.index = 0
+      return runFind(true)
     }
     if (t.id === 'drop-verdict') {
       state.dropVerdict = t.value
@@ -747,6 +828,22 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
         return cancelDrop()
       }
       return
+    }
+    // Ctrl+F (Cmd+F) finds in the open card; with none open it goes to the board search, like `/`.
+    if (e.key.toLowerCase() === 'f' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      e.preventDefault()
+      return state.openId ? openFind() : focusSearch()
+    }
+    // In the find bar, Enter and Shift+Enter step through the matches; Esc closes only the bar.
+    if (t.closest?.('.find')) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        return closeFind()
+      }
+      if (e.key === 'Enter' && t.id === 'find-input') {
+        e.preventDefault()
+        return stepFind(e.shiftKey ? -1 : 1)
+      }
     }
     // Shift+Left and Shift+Right move the focused card to the column beside it, like a drop.
     if (
