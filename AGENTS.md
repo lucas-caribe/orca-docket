@@ -104,5 +104,6 @@ Orca asks the user to approve the access first (fingerprints look like `ap1-...`
 | `agent:read` | `agents.list`: the terminal agents and their states, as Send to agent's targets. |
 | `terminal:send` | `terminal.sendText`: typing the prompt into an idle agent's terminal. |
 
-The sidebar panel and the kanban tab (opened on `<root>/.orca-docket/Orca Docket`, a self-ignoring
-placeholder that names its folder) show the board of the focused workspace.
+The sidebar panel and the kanban tab show the board of the focused workspace. The tab opens on
+`.orca-docket/Orca Docket` in the focused workspace's own folder, a self-ignoring placeholder that
+names the board's root.

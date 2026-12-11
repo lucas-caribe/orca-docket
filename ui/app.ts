@@ -290,10 +290,11 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
               : '<div class="summary"><div class="bar"></div><div class="summary-line"><span class="sk sk-text"></span></div></div>'),
     )
     paint($('phases'), surface === 'tab' ? steps : '')
-    for (const id of ['open-tab', 'search-toggle']) {
-      const b = $<HTMLButtonElement>(id)
-      if (b) b.disabled = noBoard || (waiting && id === 'search-toggle')
-    }
+    // With no board, Open creates one in a local workspace.
+    const openTab = $<HTMLButtonElement>('open-tab')
+    if (openTab) openTab.disabled = noBoard && !state.workspace?.local
+    const searchToggle = $<HTMLButtonElement>('search-toggle')
+    if (searchToggle) searchToggle.disabled = noBoard || waiting
     const search = $<HTMLInputElement>('search')
     if (search) search.disabled = noBoard || waiting
     const updated = $('updated')

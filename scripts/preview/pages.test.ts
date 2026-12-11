@@ -101,10 +101,10 @@ test('before the cards load, both surfaces show the skeleton header, and the err
   }
 })
 
-test('the no-board page disables what needs a board', () => {
+test('the no-board page disables what needs a board, but not Open, which creates one', () => {
   const h = html('sidebar-no-board')
-  for (const id of ['open-tab', 'search-toggle', 'search'])
-    assert.ok(h.includes(`id="${id}" disabled`), id)
+  for (const id of ['search-toggle', 'search']) assert.ok(h.includes(`id="${id}" disabled`), id)
+  assert.ok(!h.includes('id="open-tab" disabled'))
   assert.ok(!h.includes('Board updated'))
 })
 

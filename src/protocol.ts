@@ -149,7 +149,7 @@ declare module 'orca' {
     'docket.close': { input: { id: string; verdict: string; board: string }; output: WriteResult }
     /** `docket init` in the focused workspace's folder, when no registered folder holds it. */
     'docket.init': { output: { board: BoardRef } }
-    /** Opens the placeholder at the root of the focused workspace's board in a tab (the panel's open-tab button). */
+    /** Opens the board in a tab on the placeholder in the focused workspace's own folder, creating the board first when none exists (the panel's open-tab button). */
     'docket.openTab': { input: undefined; output: { opened: true; workspaceId: string } }
     /** Send to agent, before sending: the prompt the worker builds from card `id` of `board` (a board it
      * resolved), and the targets in the focused workspace as Orca lists them now. */

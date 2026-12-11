@@ -4,7 +4,7 @@ Orca Docket shows a board in two places: a list in the right sidebar and a kanba
 
 ## Where boards live
 
-Boards live in one store, `~/.local/share/orca-docket`, outside your repos. A registry there maps each registered folder to its board. A folder uses the board of the nearest registered folder at or above it. Registering a folder adds a small `.orca-docket` folder that keeps itself out of git. It holds a placeholder file, because Orca opens tabs only on files inside a workspace. The kanban tab opens on it and shows that folder's board, whichever workspace has focus. The [CLI reference](cli.md) covers registering and linking folders.
+Boards live in one store, `~/.local/share/orca-docket`, outside your repos. A registry there maps each registered folder to its board. A folder uses the board of the nearest registered folder at or above it. Registering a folder adds a small `.orca-docket` folder that keeps itself out of git. It holds a placeholder file, because Orca opens tabs only on files inside a workspace. The kanban tab opens on it and shows that folder's board, whichever workspace has focus. Open also writes this folder in the focused workspace's own folder when that sits below the board's root, with a placeholder that names the board's root. The [CLI reference](cli.md) covers registering and linking folders.
 
 ## How the sidebar picks a project
 
