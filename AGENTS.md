@@ -57,7 +57,8 @@ Dependabot run on GitHub.
 - No dashes in prose (em or en); use a comma, colon, parentheses or a new sentence.
 - Tests never touch `~/.claude/skills`, `~/.local/share/orca-docket`, real sessions or real terminals.
   They set `HOME` and `DOCKET_HOME` to temporary folders and use stand-ins for the host.
-- Before calling a UI change done, run `npm run preview` and look at the shots of every state it touches.
+- Before calling a UI change done, run `npm run preview`, look at the shots of every state it touches,
+  then delete `.preview/`.
 - A change to what reaches a terminal or agent, how agent-written text is rendered, or file deletion
   gets an independent review before it merges.
 

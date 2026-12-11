@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Renders every page state with the real markup and stylesheet and screenshots each one.
 # Usage: scripts/preview.sh [name-filter]   (npm run preview [name-filter])
-# Pages and PNGs go to .preview/ at the repo root; the PNG path of each state is printed.
+# The PNGs go to .preview/ at the repo root, and the path of each is printed. The pages they are
+# shot from are built in .preview/pages/, which is removed on exit.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out="$repo/.preview"
+pages="$out/pages"
 filter=${1:-}
 
 find_chrome() {
@@ -30,11 +32,12 @@ chrome=$(find_chrome) || {
 
 rm -rf "$out"
 mkdir -p "$out"
+trap 'rm -rf "$pages"' EXIT
 # From the repo root, so the loader path is relative and safe in a checkout path holding `#`.
 (
   cd "$repo"
   node --experimental-strip-types --no-warnings --import ./scripts/preview/register.mjs \
-    scripts/preview/build.mjs "$out" "$filter"
+    scripts/preview/build.mjs "$pages" "$filter"
 )
 
 while read -r name w h url; do
@@ -44,4 +47,4 @@ while read -r name w h url; do
     --virtual-time-budget=1500 --window-size="$w,$h" --screenshot="$out/$name.png" \
     "$url" >/dev/null 2>&1
   echo "$out/$name.png"
-done <"$out/pages.txt"
+done <"$pages/pages.txt"
