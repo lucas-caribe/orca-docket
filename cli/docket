@@ -20,7 +20,14 @@ def run():
             raise
         sys.exit(f"Orca Docket's CLI is incomplete at {folder}; reinstall the plugin")
 
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+        # Flush here so a reader that closed the pipe fails inside this try. Pointing stdout at
+        # /dev/null keeps the flush at interpreter shutdown from raising a second time.
+        sys.stdout.flush()
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
 
 
 if __name__ == "__main__":
