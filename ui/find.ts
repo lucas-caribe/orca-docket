@@ -117,6 +117,96 @@ export function findRanges(root: ParentNode, query: string): Range[] {
   return ranges
 }
 
+/** The scrollTop that puts a match in the middle of the visible part of a scroll container, or null
+ * when it is already fully in view. `matchTop` and `boxTop` are viewport coordinates; `topOffset`
+ * is how far the container's top is covered by sticky bars. A match taller than the visible part
+ * lines its top up with the visible top. The result is clamped to the scroll range. */
+export function scrollToMatch(m: {
+  matchTop: number
+  matchHeight: number
+  boxTop: number
+  boxHeight: number
+  scrollTop: number
+  scrollHeight: number
+  topOffset: number
+}): number | null {
+  const visible = m.boxHeight - m.topOffset
+  const rel = m.matchTop - m.boxTop
+  if (rel >= m.topOffset && rel + m.matchHeight <= m.boxHeight) return null
+  const content = rel + m.scrollTop
+  const wanted =
+    m.matchHeight > visible
+      ? content - m.topOffset
+      : content + m.matchHeight / 2 - m.topOffset - visible / 2
+  const next = Math.min(Math.max(wanted, 0), Math.max(m.scrollHeight - m.boxHeight, 0))
+  return Math.round(next)
+}
+
+/** The scrollLeft that brings a match inside a box that scrolls sideways (a code block, a wide
+ * table), with `margin` to spare, or null when it is already inside. A match wider than the box
+ * lines its left edge up with the box's. The result is clamped to the scroll range. */
+export function scrollToMatchX(m: {
+  matchLeft: number
+  matchWidth: number
+  boxLeft: number
+  boxWidth: number
+  scrollLeft: number
+  scrollWidth: number
+  margin: number
+}): number | null {
+  const rel = m.matchLeft - m.boxLeft
+  const right = rel + m.matchWidth
+  if (rel >= m.margin && right <= m.boxWidth - m.margin) return null
+  const delta =
+    rel < m.margin || m.matchWidth > m.boxWidth - 2 * m.margin
+      ? rel - m.margin
+      : right - (m.boxWidth - m.margin)
+  const next = Math.min(Math.max(m.scrollLeft + delta, 0), Math.max(m.scrollWidth - m.boxWidth, 0))
+  return next === m.scrollLeft ? null : Math.round(next)
+}
+
+/** Scrolls the nearest scrolling ancestor of `range` (the page itself when none) so the range is in
+ * view below the find bar. */
+export function scrollToRange(range: Range, bar: Element | null): void {
+  let box: Element | null = range.startContainer.parentElement
+  while (box && box !== document.body) {
+    const overflow = getComputedStyle(box).overflowY
+    if ((overflow === 'auto' || overflow === 'scroll') && box.scrollHeight > box.clientHeight) break
+    box = box.parentElement
+  }
+  const el: Element =
+    box && box !== document.body ? box : (document.scrollingElement ?? document.documentElement)
+  const boxTop = el === box ? el.getBoundingClientRect().top : 0
+  // Boxes inside the card that scroll sideways first bring the match into their own view.
+  for (let h = range.startContainer.parentElement; h && h !== el && h !== document.body;) {
+    if (getComputedStyle(h).overflowX.match(/auto|scroll/) && h.scrollWidth > h.clientWidth) {
+      const at = range.getBoundingClientRect()
+      const left = scrollToMatchX({
+        matchLeft: at.left,
+        matchWidth: at.width,
+        boxLeft: h.getBoundingClientRect().left + h.clientLeft,
+        boxWidth: h.clientWidth,
+        scrollLeft: h.scrollLeft,
+        scrollWidth: h.scrollWidth,
+        margin: 8,
+      })
+      if (left !== null) h.scrollLeft = left
+    }
+    h = h.parentElement
+  }
+  const rect = range.getBoundingClientRect()
+  const next = scrollToMatch({
+    matchTop: rect.top,
+    matchHeight: rect.height,
+    boxTop,
+    boxHeight: el.clientHeight,
+    scrollTop: el.scrollTop,
+    scrollHeight: el.scrollHeight,
+    topOffset: bar ? Math.max(bar.getBoundingClientRect().bottom - boxTop, 0) : 0,
+  })
+  if (next !== null) el.scrollTop = next
+}
+
 const MATCH = 'find-match'
 const CURRENT = 'find-current'
 
