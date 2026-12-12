@@ -240,16 +240,21 @@ export function createStore(
   }
 
   /** The open card again, in full (`docket.show`), after a reload; a failure keeps what shows. */
+  let refreshes = 0
   async function refresh(id: string): Promise<void> {
     const board = state.board?.file
     if (!board) return
+    // Only the latest read counts: an older reply arriving late is dropped.
+    const mine = ++refreshes
     try {
       const card = (await api.request('docket.show', { id, board }))?.card as Card | undefined
+      if (mine !== refreshes) return
       if (!card || state.openId !== id || state.board?.file !== board) return
       staleId = null
       state.detail = card
       emit()
     } catch {
+      if (mine !== refreshes) return
       if (state.openId === id && state.board?.file === board) staleId = id
     }
   }

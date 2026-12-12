@@ -749,3 +749,69 @@ test('a failed full read of the open card is retried by the next poll, even with
   await store.changed(3)
   assert.equal(shows, 4)
 })
+
+test('an older full read of the open card arriving last does not overwrite the newer one', async () => {
+  let mtime = 1
+  const replies: ReturnType<typeof deferred<any>>[] = []
+  let shows = 0
+  const api: Api = {
+    request: async (name) => {
+      if (name === 'docket.list')
+        return { updated: 'u', mtime, cards: [card('web-1', 'review')], board: B }
+      if (name === 'docket.show') {
+        if (++shows === 1) return { card: card('web-1', 'review', { description: 'first' }) }
+        const d = deferred<any>()
+        replies.push(d)
+        return d.promise
+      }
+      throw new Error(name)
+    },
+  }
+  const store = createStore(api)
+  await store.load()
+  await store.open('web-1')
+  mtime = 2
+  await store.changed(2)
+  await new Promise((r) => setTimeout(r, 0))
+  mtime = 3
+  await store.changed(3)
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(replies.length, 2)
+  replies[1].resolve({ card: card('web-1', 'review', { description: 'newer' }) })
+  await new Promise((r) => setTimeout(r, 0))
+  replies[0].resolve({ card: card('web-1', 'review', { description: 'older' }) })
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(store.state.detail?.description, 'newer')
+})
+
+test('an older full read that fails last does not mark the card stale after a newer one succeeded', async () => {
+  let mtime = 1
+  const replies: { resolve: (v: any) => void; reject: (e: Error) => void }[] = []
+  let shows = 0
+  const api: Api = {
+    request: async (name) => {
+      if (name === 'docket.list')
+        return { updated: 'u', mtime, cards: [card('web-1', 'review')], board: B }
+      if (name === 'docket.show') {
+        if (++shows === 1) return { card: card('web-1', 'review') }
+        return new Promise((resolve, reject) => replies.push({ resolve, reject }))
+      }
+      throw new Error(name)
+    },
+  }
+  const store = createStore(api)
+  await store.load()
+  await store.open('web-1')
+  mtime = 2
+  await store.changed(2)
+  await new Promise((r) => setTimeout(r, 0))
+  mtime = 3
+  await store.changed(3)
+  await new Promise((r) => setTimeout(r, 0))
+  replies[1].resolve({ card: card('web-1', 'review') })
+  await new Promise((r) => setTimeout(r, 0))
+  replies[0].reject(new Error('busy'))
+  await new Promise((r) => setTimeout(r, 0))
+  await store.changed(3)
+  assert.equal(shows, 3)
+})
