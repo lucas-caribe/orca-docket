@@ -1,7 +1,7 @@
 // The bundled docket CLI (cli/docket) over a temporary store: how it finds a board from the
 // registry, `docket where`, `docket init` (registry, board, placeholder, refusals), help and `--`.
 import './testenv'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
@@ -1053,3 +1053,52 @@ test('the show footer names --board only for a board registered under that name'
   assert.equal(out.code, 0, out.err)
   assert.ok(!out.out.includes('--board'), out.out)
 })
+
+test(
+  'a reader that closes the pipe early gets no BrokenPipeError or traceback',
+  { skip },
+  async () => {
+    const { home, root } = tree()
+    assert.equal(docket(home, root, ['init']).code, 0)
+    const child = spawn(CLI, ['-h'], {
+      cwd: root,
+      env: isolatedEnv({ DOCKET_HOME: home }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let err = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (d: string) => (err += d))
+    child.stdout.destroy()
+    await new Promise((resolve) => child.on('close', resolve))
+    assert.ok(!err.includes('BrokenPipeError'), err)
+    assert.ok(!err.includes('Traceback'), err)
+  },
+)
+
+test(
+  "a reader that closes the pipe early gets the command's own error, not a BrokenPipeError, when the command prints and then exits with an error",
+  { skip },
+  async () => {
+    const { home, root } = tree()
+    assert.equal(docket(home, root, ['init']).code, 0)
+    // init in a registered folder with its board missing prints a status line, then refuses the
+    // symlinked placeholder folder through sys.exit.
+    unlinkSync(join(home, 'projects.json'))
+    rmSync(join(root, '.orca-docket'), { recursive: true })
+    symlinkSync(root, join(root, '.orca-docket'))
+    const child = spawn(CLI, ['init'], {
+      cwd: root,
+      env: isolatedEnv({ DOCKET_HOME: home }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let err = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (d: string) => (err += d))
+    child.stdout.destroy()
+    const code = await new Promise((resolve) => child.on('close', resolve))
+    assert.ok(err.includes('is a symlink; remove it and run docket init again'), err)
+    assert.ok(!err.includes('BrokenPipeError'), err)
+    assert.ok(!err.includes('Traceback'), err)
+    assert.equal(code, 1)
+  },
+)
