@@ -1,5 +1,5 @@
 // The bundled docket CLI's card description and title rules: `add --description`, `set <id>
-// description`, the 80-character and one-line titles, and what show and its JSON print.
+// description`, the 60-character and one-line titles, and what show and its JSON print.
 import './testenv'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -70,18 +70,18 @@ test('a card without a description has none on its card, in show or in the JSON'
 })
 
 test(
-  'a title over 80 characters or with a line break is refused on add and set, and nothing changes',
+  'a title over 60 characters or with a line break is refused on add and set, and nothing changes',
   { skip },
   () => {
     const b = boardOf([
       { id: 'web-1', project: 'web', title: 'Short', status: 'pending', notes: [] },
     ])
     const before = b.raw()
-    assert.equal(b.run('add', 'web', long(80)).code, 0)
+    assert.equal(b.run('add', 'web', long(60)).code, 0)
     const afterOk = b.raw()
-    const tooLong = b.run('add', 'web', long(81))
+    const tooLong = b.run('add', 'web', long(61))
     assert.notEqual(tooLong.code, 0)
-    assert.match(tooLong.err, /A title is a short name, at most 80 characters \(this one has 81\)/)
+    assert.match(tooLong.err, /A title is a short name, at most 60 characters \(this one has 61\)/)
     assert.match(tooLong.err, /--description/)
     const setLong = b.run('set', 'web-1', 'title', long(142))
     assert.notEqual(setLong.code, 0)
@@ -93,8 +93,8 @@ test(
     assert.notEqual(b.run('set', 'web-1', 'title', 'two\nlines').code, 0)
     assert.equal(b.raw(), afterOk)
     assert.notEqual(before, afterOk)
-    assert.equal(b.run('set', 'web-1', 'title', `  ${long(80)}  `).code, 0)
-    assert.equal(b.read().cards[0].title, long(80))
+    assert.equal(b.run('set', 'web-1', 'title', `  ${long(60)}  `).code, 0)
+    assert.equal(b.read().cards[0].title, long(60))
   },
 )
 
@@ -155,3 +155,43 @@ test('help lists --description on add and description among the set fields', { s
   assert.match(b.run('add', '-h').out, /--description text/)
   assert.match(b.run('set', '-h').out, /title, description, model/)
 })
+
+test('an empty title is refused on add and set, and nothing changes', { skip }, () => {
+  const b = boardOf([{ id: 'web-1', project: 'web', title: 'Short', status: 'pending', notes: [] }])
+  const before = b.raw()
+  for (const args of [
+    ['add', 'web', '   '],
+    ['set', 'web-1', 'title', '  '],
+    ['set', 'web-1', 'title', ''],
+  ]) {
+    const r = b.run(...args)
+    assert.notEqual(r.code, 0, args.join(' '))
+    assert.match(r.err, /A title cannot be empty\./)
+  }
+  assert.equal(b.raw(), before)
+  assert.equal(b.run('add', 'web', '  Padded  ').code, 0)
+  assert.equal(b.read().cards[1].title, 'Padded')
+})
+
+test(
+  'a description over 4000 characters is refused on add and set, and nothing changes',
+  { skip },
+  () => {
+    const b = boardOf([
+      { id: 'web-1', project: 'web', title: 'Short', status: 'pending', notes: [] },
+    ])
+    const before = b.raw()
+    const add = b.run('add', 'web', 'T', '--description', long(4001))
+    assert.notEqual(add.code, 0)
+    assert.match(
+      add.err,
+      /A description is at most 4000 characters \(this one has 4001\)\. Keep the details/,
+    )
+    const set = b.run('set', 'web-1', 'description', long(5210))
+    assert.notEqual(set.code, 0)
+    assert.match(set.err, /this one has 5210/)
+    assert.equal(b.raw(), before)
+    assert.equal(b.run('set', 'web-1', 'description', long(4000)).code, 0)
+    assert.equal(b.run('add', 'web', 'T', '--description', long(4000)).code, 0)
+  },
+)

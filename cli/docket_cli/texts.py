@@ -87,7 +87,9 @@ whether to set them up as phases; never create them unasked.
 
 Writing a card (the panel renders Markdown in the description, the check and notes):
 - Title: the work's name in a few words, like a commit subject, at most 60 characters
-  ("Stale PR label on build alerts"). No causes, paths or fixes: add refuses titles over 80.
+  ("Stale PR label on build alerts"). No causes, paths, fixes, asides in parentheses or
+  step codes like [A7]: order goes in --deps, grouping in --parent or phases, the rest in
+  the description. add refuses titles over 60.
 - Description: what the work is and why, for whoever picks the card up: context, cause,
   files, plan. Short paragraphs, a list for several points, `code` for commands, paths and ids.
 - Check: how to tell it is done: one sentence, or a short list of testable conditions.

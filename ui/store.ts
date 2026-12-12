@@ -197,13 +197,14 @@ export function createStore(
       state.mtime = answer.mtime
       const fresh = state.openId ? byId(answer.cards, state.openId) : undefined
       if (fresh) {
-        // A list card may leave out the long fields (a roadmap's what and check): keep the open
+        // A list card may leave out the long fields (a roadmap's what and check, a docket card's check and description): keep the open
         // card's until its own answer comes back.
         const prev = state.detail?.id === fresh.id ? state.detail : null
         state.detail = {
           ...fresh,
           what: fresh.what ?? prev?.what,
           check: fresh.check ?? prev?.check ?? null,
+          description: fresh.description ?? prev?.description ?? null,
         }
         void refresh(fresh.id)
       }

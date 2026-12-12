@@ -31,7 +31,7 @@ The plugin's worker runs its own copy, found from its location in the plugin fol
 
 ## Cards
 
-A card's title is a short name: one line, at most 80 characters. `add` and `set <id> title` refuse a longer one or one with a line break and change nothing; a card whose title is already longer still takes every other command. The details go in the optional description, Markdown that may span lines: `docket add app "Sign-in page" --description "..."`, or `docket set app-1 description "..."` (an empty value clears it). The panel shows it in its own section above the check, folded when it is long, and the board search matches it.
+A card's title is a short name: one line, at most 60 characters. `add` and `set <id> title` refuse a longer one or one with a line break and change nothing; a card whose title is already longer still takes every other command. The details go in the optional description, Markdown that may span lines: `docket add app "Sign-in page" --description "..."`, or `docket set app-1 description "..."` (an empty value clears it). A description is at most 4000 characters, and one longer is refused; the panel's board list carries no descriptions, only the open card does. The panel shows it in its own section above the check, folded when it is long, and Find in card searches it.
 
 `show` prints the description after the title. The second and later lines of a multi-line description, check or note are indented by two spaces. `list --json` and `show --json` carry `description` (null when there is none); `list` is unchanged. A board without descriptions needs no migration.
 

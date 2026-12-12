@@ -16,13 +16,28 @@ FIELDS = [
     "project",
     "phase",
 ]
-TITLE_MAX = 80
+TITLE_MAX = 60
+
+
+DESCRIPTION_MAX = 4000
+
+
+def checked_description(text):
+    """The description, or an exit when it is longer than the panel carries."""
+    if len(text) > DESCRIPTION_MAX:
+        sys.exit(
+            f"docket: A description is at most {DESCRIPTION_MAX} characters (this one has "
+            f"{len(text)}). Keep the details that matter; put the rest in notes."
+        )
+    return text
 
 
 def checked_title(title, cmd, cid=None):
     """The title stripped, or an exit when it is not a short name: a long title and a title with a
     line break are refused, whichever command carries them (cmd: add or set)."""
     title = title.strip()
+    if not title:
+        sys.exit("docket: A title cannot be empty.")
     if "\n" in title or "\r" in title:
         sys.exit("docket: A title is one line.")
     if len(title) > TITLE_MAX:

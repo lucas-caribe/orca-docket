@@ -18,6 +18,7 @@ from docket_cli.model import (
     PHASE_STATES,
     STATUSES,
     card,
+    checked_description,
     checked_title,
     phase_name,
     phase_of,
@@ -102,7 +103,7 @@ def cmd_add(c):
         "id": f"{project}-{n}",
         "project": project,
         "title": title,
-        "description": o.get("description"),
+        "description": checked_description(o["description"]) if o.get("description") else None,
         "status": "pending",
         "model": o.get("model"),
         "ref": o.get("ref"),
@@ -181,6 +182,8 @@ def cmd_set(c):
     target = card(c.data, cid)
     if field_name == "title":
         value = checked_title(value, "set", cid)
+    if field_name == "description":
+        value = checked_description(value)
     if field_name == "phase":
         set_phase(c.data, target, value)
     else:
