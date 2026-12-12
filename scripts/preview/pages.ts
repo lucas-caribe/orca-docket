@@ -3,6 +3,7 @@
 // renders them without a browser, so a markup change the fixtures no longer match fails CI.
 import { readFileSync } from 'node:fs'
 import { TABS, matches, type Card, type Status, type Tab } from '../../ui/model'
+import { menuFooterHtml, menuListHtml } from '../../ui/menu'
 import * as v from '../../ui/view'
 
 export type Page = {
@@ -116,7 +117,10 @@ const sending: NonNullable<v.DetailState['sending']> = {
   prompt: 'Board card web-4: Settings page. Run `docket show web-4` and work on it.',
   targets: [...targets],
   choice: 'a1',
+  surface: 'chat',
+  canChat: true,
 }
+const newAgent: NonNullable<v.DetailState['sending']> = { ...sending, choice: 'n' }
 
 const boardInfo = { name: 'web-app', file: '/demo/web-app/.orca-docket/board.json' }
 const agents = { on: true, problem: null }
@@ -300,6 +304,23 @@ export function renderPages(cssUrl: string): Page[] {
   const doneCard = (verdict: string | null) =>
     card('web-7', 'done', { title: 'Session cookie flags', verdict })
 
+  const SIDE = { left: 21, top: 136, width: 318 }
+  const TABAT = { left: 862, top: 190, width: 396 }
+  /** The send menu drawn open under its field, as ui/menu.ts draws it: the list and the footer in a
+   * popover at a fixed spot (the field's own position on that page). */
+  const menuOpen = (
+    html: string,
+    sending: NonNullable<v.DetailState['sending']>,
+    at: { left: number; top: number; width: number },
+  ) => {
+    const groups = v.sendMenuGroups(sending.targets, sending.surface)
+    const footer = v.sendMenuFooter(sending.targets, sending.surface, () => {}, sending.canChat)
+    const active = sending.targets.findIndex((t) => t.key === sending.choice)
+    const spec = { label: 'Send to', groups, current: sending.choice }
+    const list = menuListHtml('send-target', spec, active)
+    const pop = `<div class="menu-pop" style="left:${at.left}px;top:${at.top}px;min-width:${at.width}px;max-width:${at.width}px">${list}${footer ? menuFooterHtml(footer) : ''}</div>`
+    return swap(html, '</body>', `${pop}</body>`)
+  }
   const page = (name: string, width: number, height: number, key: string, html: string): Page => ({
     name,
     width,
@@ -416,6 +437,169 @@ export function renderPages(cssUrl: string): Page[] {
       sidebar({ detail: d(detailCard, { sending }), focus: { id: 'send-target' } }),
     ),
     page(
+      'detail-send-new-chat',
+      360,
+      700,
+      'title="Opens in Chat"',
+      sidebar({ detail: d(detailCard, { sending: newAgent }) }),
+    ),
+    page(
+      'detail-send-new-terminal',
+      360,
+      700,
+      'title="Opens in Terminal"',
+      sidebar({ detail: d(detailCard, { sending: { ...newAgent, surface: 'terminal' } }) }),
+    ),
+    page(
+      'detail-send-menu-chat',
+      360,
+      700,
+      'class="menu-foot"',
+      menuOpen(sidebar({ detail: d(detailCard, { sending: newAgent }) }), newAgent, SIDE),
+    ),
+    page(
+      'detail-send-menu-terminal',
+      360,
+      700,
+      'class="menu-foot"',
+      menuOpen(
+        sidebar({ detail: d(detailCard, { sending: { ...newAgent, surface: 'terminal' } }) }),
+        { ...newAgent, surface: 'terminal' },
+        SIDE,
+      ),
+    ),
+    page(
+      'detail-send-menu-no-chat',
+      360,
+      700,
+      'class="menu-foot"',
+      menuOpen(
+        sidebar({
+          detail: d(detailCard, { sending: { ...newAgent, surface: 'terminal', canChat: false } }),
+        }),
+        { ...newAgent, surface: 'terminal', canChat: false },
+        SIDE,
+      ),
+    ),
+    page(
+      'detail-send-menu-session',
+      360,
+      700,
+      'class="menu-foot"',
+      menuOpen(sidebar({ detail: d(detailCard, { sending }) }), sending, SIDE),
+    ),
+    page(
+      'detail-sent-new-chat',
+      360,
+      1300,
+      'class="sent',
+      sidebar({
+        detail: d(detailCard, {
+          sent: {
+            id: 'web-4',
+            target: targets[1],
+            terminalId: null,
+            started: { surface: 'chat', why: null, delivery: 'delivered', warning: null },
+          },
+        }),
+      }),
+    ),
+    page(
+      'detail-sent-new-fallback',
+      360,
+      1300,
+      'class="sent',
+      sidebar({
+        detail: d(detailCard, {
+          sent: {
+            id: 'web-4',
+            target: targets[1],
+            terminalId: null,
+            started: {
+              surface: 'terminal',
+              why: 'Claude cannot open as a chat on this host',
+              delivery: 'unconfirmed',
+              warning: null,
+            },
+          },
+        }),
+      }),
+    ),
+    page(
+      'detail-sent-new-terminal',
+      360,
+      1300,
+      'class="sent',
+      sidebar({
+        detail: d(detailCard, {
+          sent: {
+            id: 'web-4',
+            target: targets[1],
+            terminalId: 't1',
+            started: { surface: 'terminal', why: null, delivery: 'pending', warning: null },
+          },
+        }),
+      }),
+    ),
+    page(
+      'detail-sent-new-warning',
+      360,
+      1300,
+      'class="sent',
+      sidebar({
+        detail: d(detailCard, {
+          sent: {
+            id: 'web-4',
+            target: targets[1],
+            terminalId: null,
+            started: {
+              surface: 'chat',
+              why: null,
+              delivery: 'delivered',
+              warning: 'Setup scripts are still running.',
+            },
+          },
+        }),
+      }),
+    ),
+    page(
+      'detail-sent-new-unconfirmed',
+      360,
+      1300,
+      'class="sent',
+      sidebar({
+        detail: d(detailCard, {
+          sent: {
+            id: 'web-4',
+            target: targets[1],
+            terminalId: null,
+            started: { surface: 'chat', why: null, delivery: 'unconfirmed', warning: null },
+          },
+        }),
+      }),
+    ),
+    page(
+      'detail-sent-new-not-delivered',
+      360,
+      1300,
+      'class="sent',
+      sidebar({
+        detail: d(detailCard, {
+          sent: {
+            id: 'web-4',
+            target: targets[1],
+            terminalId: null,
+            started: {
+              surface: 'chat',
+              why: null,
+              delivery: 'not-delivered',
+              warning: 'The chat closed before it took the prompt.',
+            },
+          },
+        }),
+      }),
+    ),
+    page(
       'detail-sent',
       360,
       1300,
@@ -515,6 +699,66 @@ export function renderPages(cssUrl: string): Page[] {
         open: 'web-4',
         detail: d(findCard, { surface: 'tab', find: { query: 'settings' } }),
         focus: { id: 'find-input', find: 'settings', findAt: 0 },
+      }),
+    ),
+    page(
+      'tab-detail-send-new-chat',
+      1280,
+      800,
+      'title="Opens in Chat"',
+      tab({ open: 'web-4', detail: d(detailCard, { surface: 'tab', sending: newAgent }) }),
+    ),
+    page(
+      'tab-detail-send-new-terminal',
+      1280,
+      800,
+      'title="Opens in Terminal"',
+      tab({
+        open: 'web-4',
+        detail: d(detailCard, { surface: 'tab', sending: { ...newAgent, surface: 'terminal' } }),
+      }),
+    ),
+    page(
+      'tab-detail-send-menu-chat',
+      1280,
+      800,
+      'class="menu-foot"',
+      menuOpen(
+        tab({ open: 'web-4', detail: d(detailCard, { surface: 'tab', sending: newAgent }) }),
+        newAgent,
+        TABAT,
+      ),
+    ),
+    page(
+      'tab-detail-send-menu-terminal',
+      1280,
+      800,
+      'class="menu-foot"',
+      menuOpen(
+        tab({
+          open: 'web-4',
+          detail: d(detailCard, { surface: 'tab', sending: { ...newAgent, surface: 'terminal' } }),
+        }),
+        { ...newAgent, surface: 'terminal' },
+        TABAT,
+      ),
+    ),
+    page(
+      'tab-detail-sent-new-chat',
+      1280,
+      800,
+      'class="sent"',
+      tab({
+        open: 'web-4',
+        detail: d(detailCard, {
+          surface: 'tab',
+          sent: {
+            id: 'web-4',
+            target: targets[1],
+            terminalId: null,
+            started: { surface: 'chat', why: null, delivery: 'delivered', warning: null },
+          },
+        }),
       }),
     ),
     page(

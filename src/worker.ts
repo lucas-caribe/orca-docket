@@ -29,7 +29,9 @@ import type {
   ProjectPhases,
   SendChoice,
   SendTarget,
+  Started,
   Status,
+  Surface,
   Where,
 } from './protocol'
 import { mapDocket, type DocketJson } from './docket'
@@ -46,10 +48,14 @@ import {
 } from './agents'
 import {
   buildPrompt,
+  chatLaunchArgs,
   cliError,
+  DEFAULT_SURFACE,
   findOrcaCli,
   NEW_AGENT,
   parseAgentList,
+  parseLaunch,
+  parseSurface,
   shownPath,
   targetsIn,
   wsLabel,
@@ -88,7 +94,17 @@ type Failure = Error & {
   stderr?: string
   stdout?: string
   killed?: boolean
+  signal?: string | null
   timedOut?: boolean
+  /** Orca's error code and, for a launch it could not settle, the operation id (`orcaRun`). */
+  orcaCode?: string
+  /** Orca's own message of its JSON error, when it gave one. */
+  orcaReason?: string
+  /** The process started and ended by an exit code or a signal; false for a spawn error. */
+  exited?: boolean
+  /** The launch answered, but not in a way that says whether it started (`parseLaunch`). */
+  unknownOutcome?: boolean
+  operationId?: string
 }
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -96,13 +112,14 @@ const STATUSES: Status[] = ['pending', 'progress', 'review', 'blocked', 'done', 
 const MAX_TEXT = 4000
 const POLL_MS = 5000
 /** The CLI waits up to 30 s for the board lock; allow for that and its page rebuild. */
-const CLI_TIMEOUT_MS = 45_000
+export const CLI_TIMEOUT_MS = 45_000
 /** The worker stops watching when no panel has asked for this long. */
 const IDLE_MS = 30_000
 /** After a send, the same target takes no other for this long (tests shorten it). */
 export const SEND_COOLDOWN = { ms: 5000 }
-/** How long the Orca CLI may take to list agents, and to hand a chat a prompt (tests shorten them). */
-export const ORCA_TIMEOUTS = { listMs: 15_000, sendMs: 20_000 }
+/** How long the Orca CLI may take to list agents, to hand a chat a prompt, and to start a new chat
+ * (tests shorten them). A launch waits for the chat session to come up, which takes longer than a send. */
+export const ORCA_TIMEOUTS = { listMs: 15_000, sendMs: 20_000, launchMs: 45_000 }
 
 /** The CLI's central store: $DOCKET_HOME, else ~/.local/share/orca-docket (cli/docket `store()`).
  * A relative DOCKET_HOME is refused: the worker and the CLI run in different folders. */
@@ -233,6 +250,10 @@ const lstatOrNull = (p: string) => {
 
 /** Storage key of the person's choice that agents do not know about the boards (`removed`). */
 export const AGENTS_KEY = 'agents.skill'
+/** Storage key of what a new agent starts as, `chat` or `terminal` (absent or unknown: `chat`). */
+export const SURFACE_KEY = 'send.surface'
+/** The one Orca variable the CLI keeps: it selects this Orca's profile, and with it the local server. */
+const ORCA_ENV_KEPT = 'ORCA_USER_DATA_PATH'
 
 /** `cli`, `store`, `orcaCli` and `skillsDir` are for tests only: Orca calls activate(orca), so the
  * bundled CLI, the user's store, Orca's own CLI (found where Orca installs it, `findOrcaCli`) and
@@ -672,6 +693,10 @@ export default function activate(
   // the card itself, builds the prompt, and sends only to a target in the focused workspace that Orca
   // lists now: an agent there at its prompt (agent:read lists it, terminal:send types the prompt) or a
   // new agent there (agent:launch). terminal.sendText is called here only, with that prompt only.
+  // A new agent starts as the page's surface (the Chat | CLI switch it showed, remembered in storage
+  // for the next preview). CLI is the host's agent.launch, which answers the terminal for Show. Chat
+  // is Orca's CLI (`orca agent launch --surface chat`, the host API has no chat launch): its answer
+  // says what started, and a fallback to a terminal still counts as sent.
   const granted = (...kinds: string[]) => kinds.every((k) => orca.grantedCapabilities.includes(k))
   /** Terminals this worker sent a card to: the only ones docket.showAgent focuses. */
   const sentTo = new Set<string>()
@@ -683,20 +708,37 @@ export default function activate(
   // `orca agent list --json` lists them, `orca agent send` hands one the prompt (queued behind a
   // working chat's turn). Always an argument array, on this machine's Orca: a paired server named
   // in the environment is left out.
+  const orcaBin = (): string | null => (orcaCli === undefined ? findOrcaCli() : orcaCli)
   async function orcaRun(args: string[], timeout: number): Promise<string> {
-    const bin = orcaCli === undefined ? findOrcaCli() : orcaCli
+    const bin = orcaBin()
     if (!bin)
       throw new Error("Orca's command-line tool was not found, so its chats cannot be reached")
     const env: Record<string, string | undefined> = { ...process.env, PATH: searchPath() }
-    delete env.ORCA_ENVIRONMENT
-    delete env.ORCA_PAIRING_CODE
+    // Orca's CLI reads its routing and the calling agent's identity from the environment: another
+    // server (ORCA_ENVIRONMENT, ORCA_PAIRING_CODE, ORCA_REMOTE_PAIRING), a calling session or terminal
+    // (ORCA_AGENT_SESSION_*, ORCA_TERMINAL_HANDLE), and a shared tool process that trades a token for
+    // an identity and routing (ORCA_SHARED_TOOL_PROCESS_PROVIDER, ANTIGRAVITY_CONVERSATION_ID,
+    // HERMES_SESSION_*). A launch from the plugin never goes to a paired server and is never
+    // attributed to a session, so every such variable goes except the one that picks this Orca's
+    // profile: ORCA_USER_DATA_PATH (the CLI's `getDefaultUserDataPath`).
+    for (const name of Object.keys(env))
+      if (/^(ORCA_|ANTIGRAVITY_|HERMES_SESSION_)/.test(name) && name !== ORCA_ENV_KEPT)
+        delete env[name]
     try {
       return (await run(bin, args, { env, timeout, maxBuffer: 16 << 20 })).stdout
     } catch (raw) {
       const e = raw as Failure
       let why: string | null = null
+      let orcaCode: string | undefined
+      let operationId: string | undefined
+      let reason: string | undefined
       try {
-        why = cliError(JSON.parse(String(e.stdout)))
+        const answer = JSON.parse(String(e.stdout))
+        why = cliError(answer)
+        reason = why ?? undefined
+        if (typeof answer?.error?.code === 'string') orcaCode = answer.error.code
+        if (typeof answer?.error?.data?.operationId === 'string')
+          operationId = answer.error.data.operationId
       } catch {}
       why ??=
         String(e.stderr || '').trim() ||
@@ -704,7 +746,21 @@ export default function activate(
       // Killed on the timeout: the command may have done its work before it was stopped.
       throw Object.assign(new Error(`orca ${args.slice(0, 2).join(' ')} failed: ${why}`), {
         timedOut: !!e.killed,
+        // The process ran and ended by an exit code or a signal (not a spawn error such as ENOENT).
+        exited: typeof e.code === 'number' || !!e.signal,
+        orcaCode,
+        operationId,
+        orcaReason: reason,
       })
+    }
+  }
+  // A storage read that fails reads as chat: the preview does not depend on it.
+  const surfaceNow = async (): Promise<Surface> => {
+    try {
+      return parseSurface(await orca.storage.get(SURFACE_KEY)) ?? DEFAULT_SURFACE
+    } catch (e) {
+      orca.log(`surface: could not read the remembered pick: ${(e as Error)?.message ?? e}`)
+      return DEFAULT_SURFACE
     }
   }
   const chatsNow = async (): Promise<CliAgent[]> =>
@@ -776,10 +832,22 @@ export default function activate(
   orca.panels.handle('docket.sendPreview', async ({ id, board: b }) => {
     touch()
     const { prompt } = await sendable(id, b)
-    return { prompt, targets: (await targets()).targets }
+    return {
+      prompt,
+      targets: (await targets()).targets,
+      surface: await surfaceNow(),
+      canChat: !!orcaBin(),
+    }
   })
 
-  orca.panels.handle('docket.send', async ({ id, board: b, target, prompt: seen }) => {
+  orca.panels.handle('docket.setSurface', async ({ surface }) => {
+    const s = parseSurface(surface)
+    if (!s) throw new Error('surface must be chat or terminal')
+    await orca.storage.set(SURFACE_KEY, s)
+    return { surface: s }
+  })
+
+  orca.panels.handle('docket.send', async ({ id, board: b, target, prompt: seen, surface: sf }) => {
     touch()
     const { card, prompt } = await sendable(id, b)
     if (seen !== prompt)
@@ -809,6 +877,15 @@ export default function activate(
               : `That target is not one Orca lists ${where}.`
       throw new Error(`${why} Nothing was sent: pick again from the refreshed list.`)
     }
+    const surface = parseSurface(sf)
+    if (t.kind === 'new' && !surface)
+      throw new Error(
+        'Say whether the new agent starts as a chat or in a terminal. Nothing was sent.',
+      )
+    if (t.kind === 'new' && surface === 'chat' && !orcaBin())
+      throw new Error(
+        `Orca's command-line tool was not found, so a chat cannot start here. Nothing was sent: pick Terminal under Open in.`,
+      )
     // One send per target at a time, and a pause after each: a double press or a second page sends nothing.
     if ((busyUntil.get(t.key) ?? 0) > Date.now())
       throw new Error(
@@ -816,6 +893,7 @@ export default function activate(
       )
     busyUntil.set(t.key, Infinity)
     let terminalId: string | null
+    let started: Started | undefined
     try {
       try {
         if (t.kind === 'chat') {
@@ -840,6 +918,12 @@ export default function activate(
           })
           if (!accepted) throw new Error(`${t.label} in ${t.workspace} did not take the prompt`)
           terminalId = t.terminalId
+        } else if (surface === 'chat') {
+          // The terminal handle of a fallback is Orca's CLI handle, not a host terminal id: no Show.
+          started = parseLaunch(
+            await orcaRun(chatLaunchArgs(t.workspaceId, prompt), ORCA_TIMEOUTS.launchMs),
+          )
+          terminalId = null
         } else {
           terminalId = (
             await orca.host.call('agent.launch', {
@@ -848,14 +932,42 @@ export default function activate(
               prompt,
             })
           ).terminalId
+          // The host answers when the terminal exists; Orca types the prompt later, and never confirms it.
+          started = { surface: 'terminal', why: null, delivery: 'pending', warning: null }
         }
       } catch (raw) {
         const e = raw as Failure
+        if (t.kind === 'new' && e?.orcaCode === 'agent_launch_surface_unavailable') {
+          // Orca's own reason, unless it is only the code again.
+          const reason = (e.orcaReason ?? '').trim().replace(/\.$/, '')
+          throw new Error(
+            `Orca cannot open ${NEW_AGENT.name} as a chat here${reason && !/^[a-z_]+$/.test(reason) ? `: ${reason}` : ''}. Nothing was sent: pick Terminal under Open in.`,
+            { cause: raw },
+          )
+        }
         // A call that timed out after it started may have gone through: say so, never "not sent".
         if (e?.timedOut || e?.code === 'timeout') {
           orca.log(`send of ${card.id} to ${t.label} timed out: ${e.message}`)
           throw new Error(
             `${t.label} in ${t.workspace} did not answer in time: the card may have been sent. Look there before sending it again.`,
+            { cause: raw },
+          )
+        }
+        // A launch whose outcome Orca could not establish (an operation id, an agent that may already
+        // be running, an answer that cannot be read, a process that ended with no readable error)
+        // may have started the agent: say so, and never retry. A spawn error, or an error code Orca
+        // raises before it starts anything, is a plain failure.
+        if (
+          t.kind === 'new' &&
+          surface === 'chat' &&
+          (e?.unknownOutcome ||
+            e?.orcaCode === 'agent_session_operation_unknown' ||
+            e?.operationId ||
+            (e?.exited && !e.orcaCode))
+        ) {
+          orca.log(`send of ${card.id} to ${t.label}: launch outcome unknown: ${e.message}`)
+          throw new Error(
+            `Orca could not tell whether ${t.label} in ${t.workspace} started: the card may have been sent. Look there before sending it again.`,
             { cause: raw },
           )
         }
@@ -867,7 +979,7 @@ export default function activate(
     }
     if (terminalId) sentTo.add(terminalId)
     orca.log(`sent ${card.id} to ${t.label} in ${t.workspace}`)
-    return { target: t, terminalId }
+    return { target: t, terminalId, ...(started ? { started } : {}) }
   })
 
   orca.panels.handle('docket.showAgent', async ({ terminalId }) => {

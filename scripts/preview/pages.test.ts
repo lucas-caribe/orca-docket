@@ -141,3 +141,35 @@ test('the find states carry the query as a data attribute, never in the script',
     assert.ok(!/settings|zzz/.test(scripts(h).join()), name)
   }
 })
+
+test('the new-agent states show the surface on the closed field and the Open in footer in the open menu', () => {
+  const pressed = (name: string, surface: string) =>
+    new RegExp(`data-foot="${surface}" aria-pressed="true"`).test(html(name))
+  for (const name of ['detail-send-menu-chat', 'tab-detail-send-menu-chat'])
+    assert.ok(pressed(name, 'chat'), name)
+  for (const name of ['detail-send-menu-terminal', 'tab-detail-send-menu-terminal'])
+    assert.ok(pressed(name, 'terminal'), name)
+  assert.ok(html('detail-send-menu-chat').includes('Chat, in web'))
+  assert.ok(html('detail-send-menu-terminal').includes('Terminal, in web'))
+  // With no Orca command line, Chat is disabled and Terminal is the pick.
+  assert.match(
+    html('detail-send-menu-no-chat'),
+    /data-foot="chat" aria-pressed="false"[^>]* disabled>/,
+  )
+  assert.ok(html('detail-send-menu-no-chat').includes('data-foot="terminal" aria-pressed="true"'))
+  assert.ok(html('detail-send-menu-session').includes('Sessions'))
+  assert.ok(html('detail-send-menu-session').includes('>New<'))
+  for (const name of ['detail-send-new-chat', 'tab-detail-send-new-chat'])
+    assert.ok(html(name).includes('class="send-surface"'), name)
+  assert.ok(!html('detail-send').includes('send-surface'))
+  assert.ok(!html('detail-send-new-chat').includes('menu-foot'))
+  assert.ok(html('detail-sent-new-chat').includes('Sent to a new Claude chat'))
+  assert.ok(html('detail-sent-new-fallback').includes('Orca opened a terminal instead of a chat'))
+  assert.ok(html('detail-sent-new-unconfirmed').includes('could not confirm the prompt arrived'))
+  assert.ok(html('detail-sent-new-unconfirmed').includes('class="sent is-warn"'))
+  assert.ok(html('detail-sent-new-terminal').includes('Orca types the prompt once it is ready.'))
+  assert.ok(!html('detail-sent-new-terminal').includes('is-warn'))
+  assert.ok(html('detail-sent-new-warning').includes('Setup scripts are still running.'))
+  assert.ok(html('detail-sent-new-not-delivered').includes('The prompt did not reach it'))
+  assert.ok(html('tab-detail-sent-new-chat').includes('Sent to a new Claude chat'))
+})

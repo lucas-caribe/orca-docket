@@ -10,9 +10,23 @@ export type MenuItem = {
   detail?: string
   icon?: string
   disabled?: boolean
+  /** Read after the label and detail by a screen reader (`aria-describedby`). */
+  describe?: string
 }
 /** Items under an optional header. */
 export type MenuGroup = { label?: string; items: MenuItem[] }
+/** A row under the list: a muted label and a segmented control of options, one pressed. Clicking an
+ * option calls `set` and leaves the menu open. While the item `forItem` is the active one, Left and
+ * Right step through the options. `icon` is trusted markup. */
+export type MenuFooter = {
+  label: string
+  options: { value: string; label: string; icon?: string; title?: string; disabled?: boolean }[]
+  value: string
+  set(value: string): void
+  forItem?: string
+  /** What a screen reader hears when `value` is chosen (the label and the option's name by default). */
+  said?(value: string): string
+}
 /** What a menu holds when it opens: its name (for screen readers), the groups, the current value
  * (marked, and where the keyboard starts), and what a pick does. */
 export type MenuSpec = {
@@ -20,6 +34,7 @@ export type MenuSpec = {
   groups: MenuGroup[]
   current: string | null
   pick(value: string): void
+  footer?: MenuFooter
 }
 
 const esc = (s: string) =>
@@ -73,6 +88,38 @@ export function menuKey(
   }
 }
 
+/** The footer row: the label, then a button per option (`aria-pressed`). The buttons stay out of the
+ * tab order and keep focus on the list: the keyboard reaches them with Left and Right on `forItem`. */
+export function menuFooterHtml(f: MenuFooter): string {
+  const opt = (o: MenuFooter['options'][number]) =>
+    `<button class="menu-seg-opt" type="button" tabindex="-1" data-foot="${esc(o.value)}" aria-pressed="${o.value === f.value}"${o.title ? ` title="${esc(o.title)}"` : ''}${o.disabled ? ' disabled' : ''}>${o.icon ?? ''}${esc(o.label)}</button>`
+  return `<div class="menu-foot" role="group" aria-label="${esc(f.label)}"><span class="menu-foot-label" aria-hidden="true">${esc(f.label)}</span><div class="menu-seg">${f.options.map(opt).join('')}</div></div>`
+}
+
+/** Chooses a footer option: calls `set` for a known option, never for another, and answers what to
+ * announce (null for an unknown value). The menu stays open and no list item is picked. */
+export function chooseFooter(f: MenuFooter, value: string): string | null {
+  const o = f.options.find((x) => x.value === value)
+  if (!o || o.disabled) return null
+  f.set(value)
+  return f.said?.(value) ?? `${f.label} ${o.label}`
+}
+
+/** The option a Left or Right key picks in the footer while `active` is its `forItem`: null when the key
+ * is not for the footer, the current option when it is already at that end. */
+export function footerKey(
+  f: MenuFooter | undefined,
+  active: string | undefined,
+  key: string,
+): string | null {
+  if (!f || f.forItem === undefined || active !== f.forItem) return null
+  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return null
+  const at = f.options.findIndex((o) => o.value === f.value)
+  const to = Math.max(0, Math.min(f.options.length - 1, at + (key === 'ArrowRight' ? 1 : -1)))
+  // A disabled option cannot be reached: the key stays on the current one.
+  return f.options[to]?.disabled ? f.value : (f.options[to]?.value ?? null)
+}
+
 /** The open list: a listbox whose active option is named by aria-activedescendant (focus stays on
  * the list), the current one selected and checked, each group under its header. */
 export function menuListHtml(
@@ -93,7 +140,11 @@ export function menuListHtml(
           const on = it.value === spec.current
           const cls = `menu-item${n === active ? ' is-active' : ''}${on ? ' is-current' : ''}`
           const detail = it.detail ? `<span class="menu-detail">${esc(it.detail)}</span>` : ''
-          return `<div class="${cls}" role="option" id="${optionId(menu, n)}" data-index="${n}" aria-selected="${on}"${it.disabled ? ' aria-disabled="true"' : ''}>${it.icon ? `<span class="menu-icon">${it.icon}</span>` : ''}<span class="menu-text"><span class="menu-label">${esc(it.label)}</span>${detail}</span><span class="menu-check">${on ? CHECK : ''}</span></div>`
+          const desc = it.describe
+            ? `<span class="menu-sr" id="${optionId(menu, n)}-desc">${esc(it.describe)}</span>`
+            : ''
+          const by = it.describe ? ` aria-describedby="${optionId(menu, n)}-desc"` : ''
+          return `<div class="${cls}" role="option" id="${optionId(menu, n)}" data-index="${n}" aria-selected="${on}"${by}${it.disabled ? ' aria-disabled="true"' : ''}>${it.icon ? `<span class="menu-icon">${it.icon}</span>` : ''}<span class="menu-text"><span class="menu-label">${esc(it.label)}</span>${detail}</span><span class="menu-check">${on ? CHECK : ''}</span>${desc}</div>`
         })
         .join('')
       return g.label
@@ -156,6 +207,8 @@ export function createMenus(doc: Document = document) {
         else l.setAttribute(a, v)
       }
     }
+    open.pop.querySelector('.menu-foot')?.remove()
+    if (open.spec.footer) open.pop.insertAdjacentHTML('beforeend', menuFooterHtml(open.spec.footer))
     reveal()
   }
   /** Scrolls the list (only the list, never the page) so the active option shows in full. */
@@ -176,9 +229,10 @@ export function createMenus(doc: Document = document) {
     if (!t) return close(false)
     const l = list()!
     l.style.maxHeight = ''
+    const foot = open.pop.querySelector<HTMLElement>('.menu-foot')?.offsetHeight ?? 0
     const p = placeMenu(
       t.getBoundingClientRect(),
-      { width: open.pop.offsetWidth, height: l.scrollHeight + 2 },
+      { width: open.pop.offsetWidth, height: l.scrollHeight + 2 + foot },
       doc.documentElement.clientWidth,
       doc.documentElement.clientHeight,
     )
@@ -188,7 +242,7 @@ export function createMenus(doc: Document = document) {
       minWidth: `${Math.min(t.getBoundingClientRect().width, p.width)}px`,
       maxWidth: `${p.width}px`,
     })
-    l.style.maxHeight = `${p.maxHeight}px`
+    l.style.maxHeight = `${Math.max(40, p.maxHeight - foot)}px`
     // Once the list has its final height, the current option is scrolled into it.
     reveal()
   }
@@ -200,6 +254,7 @@ export function createMenus(doc: Document = document) {
     const items = itemsOf(spec.groups)
     const pop = doc.createElement('div')
     pop.className = 'menu-pop'
+    pop.innerHTML = '<div class="menu-sr" role="status" aria-live="polite" data-live></div>'
     doc.body.appendChild(pop)
     open = { id, spec, items, active: startIndex(items, spec.current), pop }
     t.setAttribute('aria-expanded', 'true')
@@ -217,6 +272,14 @@ export function createMenus(doc: Document = document) {
     t?.setAttribute('aria-expanded', 'false')
     if (refocus) t?.focus({ preventScroll: true })
   }
+  /** A footer choice, said aloud by the menu's polite live region. */
+  function announce(f: MenuFooter | undefined, value: string) {
+    const said = f ? chooseFooter(f, value) : null
+    const live = open?.pop.querySelector<HTMLElement>('[data-live]')
+    if (!said || !live) return
+    live.textContent = ''
+    setTimeout(() => (live.textContent = said), 30)
+  }
   function pick(i: number) {
     if (!open || !open.items[i] || open.items[i].disabled) return
     // The pick first: it may redraw the button, and focus goes back to the one on screen after.
@@ -232,8 +295,14 @@ export function createMenus(doc: Document = document) {
       else show(id)
       return
     }
+    const foot = (e.target as Element).closest?.<HTMLElement>('.menu-pop [data-foot]')
+    if (foot && open) return announce(open.spec.footer, foot.dataset.foot!)
     const opt = (e.target as Element).closest?.<HTMLElement>('.menu-pop [role="option"]')
     if (opt) pick(Number(opt.dataset.index))
+  })
+  // A press on the footer keeps focus on the list, so the keyboard goes on working.
+  doc.addEventListener('mousedown', (e) => {
+    if ((e.target as Element).closest?.('.menu-pop .menu-foot')) e.preventDefault()
   })
   doc.addEventListener(
     'keydown',
@@ -248,6 +317,12 @@ export function createMenus(doc: Document = document) {
       if (!open || !open.pop.contains(e.target as Node)) return
       // The page's own keys (search, Esc for the detail, row arrows) wait while a menu is open.
       e.stopPropagation()
+      const to = footerKey(open.spec.footer, open.items[open.active]?.value, e.key)
+      if (to !== null) {
+        e.preventDefault()
+        if (to !== open.spec.footer!.value) announce(open.spec.footer, to)
+        return
+      }
       const r = menuKey(open.items, open.active, e.key)
       if (r.act === 'none') return
       // Tab goes on from the button, the way it would from a closed menu.

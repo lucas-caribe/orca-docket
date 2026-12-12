@@ -9,14 +9,25 @@ import type {
   Bound,
   SendChoice,
   SendTarget,
+  Started,
+  Surface,
   Where,
   WriteResult,
 } from '../src/protocol'
 
 /** The worker bridge, `orca.plugin.request` on a page. The replies are the worker's JSON, read by
  * their callers as the types they expect. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type Api = { request(name: string, input?: unknown): Promise<any> }
+export type Api = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  request(name: string, input?: unknown, options?: { timeoutMs?: number }): Promise<any>
+}
+
+/** How long the page waits for `docket.send` (Orca allows at most 120 s; its default is 30 s). It
+ * must exceed the worker's longest path: the CLI read of the card (CLI_TIMEOUT_MS, 45 s), the target
+ * recheck (the chat list, ORCA_TIMEOUTS.listMs 15 s, and agents.list) and the chat launch
+ * (ORCA_TIMEOUTS.launchMs, 45 s). That is 105 s plus the host call, so the cap is used. A page that
+ * gave up sooner would show a timeout while the worker went on, and a resend would start a second agent. */
+export const SEND_TIMEOUT_MS = 120_000
 
 export type WriteKind = 'move' | 'note' | 'close'
 
@@ -63,7 +74,9 @@ export type State = {
 }
 
 /** Send to agent on the open card: the prompt the worker built, its targets in order and the one
- * picked (`choice`, a target's key); `loading` until the preview answers, `pending` while it sends. */
+ * picked (`choice`, a target's key); `loading` until the preview answers, `pending` while it sends.
+ * `surface` is what a new agent starts as (the Chat | CLI switch): the worker's remembered pick, then
+ * the person's. */
 export type Sending = {
   id: string
   loading: boolean
@@ -71,9 +84,18 @@ export type Sending = {
   prompt: string
   targets: SendTarget[]
   choice: string
+  surface: Surface
+  /** False when Orca's command-line tool was not found: a chat cannot start, so Terminal is used. */
+  canChat: boolean
 }
 /** The last card sent from this detail, and where it went. */
-export type Sent = { id: string; target: SendTarget; terminalId: string | null }
+export type Sent = {
+  id: string
+  target: SendTarget
+  terminalId: string | null
+  /** What a new agent became, and Orca's reason when a chat fell back to a terminal. */
+  started?: Started
+}
 
 /** What the page sends for a target: only its id, never its label or the prompt as the target. */
 export const choiceOf = (t: SendTarget): SendChoice =>
@@ -473,6 +495,8 @@ export function createStore(
         prompt: '',
         targets: [],
         choice: '',
+        surface: 'chat',
+        canChat: true,
       }
       state.sending = sending
       emit()
@@ -482,6 +506,9 @@ export function createStore(
         sending.prompt = String(answer.prompt ?? '')
         sending.targets = answer.targets ?? []
         sending.choice = sending.targets[0]?.key ?? ''
+        // Without Orca's command line a chat cannot start: the preview uses Terminal, unsaved.
+        sending.canChat = answer.canChat !== false
+        sending.surface = !sending.canChat || answer.surface === 'terminal' ? 'terminal' : 'chat'
       } catch (e) {
         if (state.sending !== sending) return
         state.sending = null
@@ -496,6 +523,16 @@ export function createStore(
     pickTarget(key: string): void {
       if (state.sending?.targets.some((t) => t.key === key)) state.sending.choice = key
       emit()
+    },
+    /** The Chat | CLI switch: applies to this send at once and asks the worker to remember it. A failed
+     * save is not shown: the pick still goes with this send. */
+    pickSurface(surface: Surface): void {
+      const s = state.sending
+      if (!s || s.pending || (surface !== 'chat' && surface !== 'terminal')) return
+      if (surface === 'chat' && !s.canChat) return
+      s.surface = surface
+      emit()
+      api.request('docket.setSurface', { surface }).catch(() => {})
     },
     /** Closes the preview; not while its send is in flight, so the card cannot go out twice. */
     cancelSend(): boolean {
@@ -520,24 +557,36 @@ export function createStore(
       state.error = ''
       emit()
       try {
-        const answer = await api.request('docket.send', {
-          id: s.id,
-          board,
-          target: choiceOf(target),
-          prompt: s.prompt,
-        })
+        const answer = await api.request(
+          'docket.send',
+          {
+            id: s.id,
+            board,
+            target: choiceOf(target),
+            prompt: s.prompt,
+            ...(target.kind === 'new' ? { surface: s.surface } : {}),
+          },
+          { timeoutMs: SEND_TIMEOUT_MS },
+        )
         if (state.sending === s) {
           state.sending = null
           state.sent = {
             id: s.id,
             target: answer.target ?? target,
             terminalId: answer.terminalId ?? null,
+            ...(answer.started ? { started: answer.started } : {}),
           }
         }
         return true
       } catch (e) {
         // Only the detail that sent shows its error; one opened since has its own.
-        if (state.sending === s) state.error = message(e)
+        // The page gave up waiting, but the worker may have gone on: never Orca's bare timeout text.
+        const lost =
+          (e as { code?: unknown } | null)?.code === 'timeout' || /timed? ?out/i.test(message(e))
+        const said = lost
+          ? 'Orca did not hear back in time: the card may have been sent. Look at the target before sending it again.'
+          : message(e)
+        if (state.sending === s) state.error = said
         // The worker refused or failed: show the targets as Orca lists them now, and the prompt as
         // the card reads now, for the person to pick again.
         try {
@@ -546,6 +595,10 @@ export function createStore(
             s.prompt = String(fresh.prompt ?? '')
             s.targets = fresh.targets ?? []
             if (!s.targets.some((t) => t.key === s.choice)) s.choice = s.targets[0]?.key ?? ''
+            // Availability follows Orca now. Without a chat the screen shows Terminal (unsaved);
+            // otherwise the pick on screen stays, never the stored one.
+            s.canChat = fresh.canChat !== false
+            if (!s.canChat && s.surface === 'chat') s.surface = 'terminal'
           }
         } catch {}
         return false

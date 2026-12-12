@@ -12,7 +12,7 @@ The sidebar follows the focused workspace. It tries three signals and stops at t
 
 ## What Send to agent does
 
-Send to agent sits in an open card's header. It previews the target and the exact prompt before anything goes out. The target is an agent in the focused workspace that is ready for a prompt, or a new Claude agent. The prompt names the card and the command that reads it. No card text goes in. At send time the worker checks the target again and refuses if it changed. The agent that takes the card moves it.
+Send to agent sits in an open card's header. It previews the target and the exact prompt before anything goes out. The target is an agent in the focused workspace that is ready for a prompt, or a new Claude agent. A new agent starts as an Orca chat by default. The target menu ends with an Open in row, Chat | Terminal, shown when the menu holds the new agent; Terminal starts it in a terminal instead, and the last pick is remembered. A terminal start is not confirmed: Orca types the prompt once the agent is ready. A chat starts through Orca's own command line (`orca agent launch --surface chat`), and the page says what started. Orca refuses a chat before starting anything when Claude cannot open as one there; when it cannot check, it may open a terminal, and the page says why. When Orca could not confirm the prompt arrived, the page says so, and the card is not sent again for you. The prompt names the card and the command that reads it. No card text goes in. At send time the worker checks the target again and refuses if it changed. The agent that takes the card moves it.
 
 ## How agents learn the board
 

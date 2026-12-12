@@ -183,6 +183,7 @@ test("Orca's agent list runs when the send menu opens and when a send is checked
     board,
     prompt: preview.prompt,
     target: { kind: 'new', workspaceId: target.workspaceId },
+    surface: 'terminal',
   })
   assert.equal(lines(lists), 2)
   assert.deepEqual(worker.refusals, [])

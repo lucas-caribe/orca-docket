@@ -114,6 +114,20 @@ export type SendChoice =
   | { kind: 'agent'; terminalId: string }
   | { kind: 'new'; workspaceId: string }
 
+/** What a new agent starts as: an Orca chat, or Claude in a terminal (Orca's Chat | CLI choice). */
+export type Surface = 'chat' | 'terminal'
+
+/** What a new agent became: the surface it started on, Orca's reason when a chat was asked for and a
+ * terminal started (`why`), and whether the prompt reached it: `delivered`, `pending` (a terminal the
+ * host launched: Orca types the prompt once the agent is ready, and never confirms it), `unconfirmed`
+ * (Orca could not confirm it arrived) or `not-delivered`. `warning` is Orca's own note, if any. */
+export type Started = {
+  surface: Surface
+  why: string | null
+  delivery: 'delivered' | 'pending' | 'unconfirmed' | 'not-delivered'
+  warning: string | null
+}
+
 /** Whether agents know about the boards (`docket.agents`). */
 export type AgentsState = { on: boolean; problem: string | null }
 
@@ -152,17 +166,28 @@ declare module 'orca' {
     /** Opens the board in a tab on the placeholder in the focused workspace's own folder, creating the board first when none exists (the panel's open-tab button). */
     'docket.openTab': { input: undefined; output: { opened: true; workspaceId: string } }
     /** Send to agent, before sending: the prompt the worker builds from card `id` of `board` (a board it
-     * resolved), and the targets in the focused workspace as Orca lists them now. */
+     * resolved), and the targets in the focused workspace as Orca lists them now. `surface` is the
+     * remembered pick; `canChat` is false when Orca's command-line tool was not found, so no chat can start. */
     'docket.sendPreview': {
       input: { id: string; board: string }
-      output: { prompt: string; targets: SendTarget[] }
+      output: { prompt: string; targets: SendTarget[]; surface: Surface; canChat: boolean }
     }
+    /** Remembers what a new agent starts as, for the next preview; anything but a surface is refused. */
+    'docket.setSurface': { input: { surface: Surface }; output: { surface: Surface } }
     /** Sends card `id` to `target`. The worker builds the prompt again and sends it only when it is the
      * `prompt` the page previewed; the page's text itself never reaches a terminal. No card changes.
-     * `terminalId` names the terminal it went to; null for a chat, which has none. */
+     * `surface` is what a `new` target starts as (the one the page showed; required for `new`, ignored
+     * otherwise). `terminalId` names the terminal it went to; null for a chat, which has none.
+     * `started` says what a `new` target became: `terminal` also when a chat was asked for and Orca
+     * fell back to a terminal, then `why` holds Orca's reason (else null); `delivery` says whether the
+     * prompt is known to have arrived. */
     'docket.send': {
-      input: { id: string; board: string; target: SendChoice; prompt: string }
-      output: { target: SendTarget; terminalId: string | null }
+      input: { id: string; board: string; target: SendChoice; prompt: string; surface?: Surface }
+      output: {
+        target: SendTarget
+        terminalId: string | null
+        started?: Started
+      }
     }
     /** Shows the terminal of an agent this worker sent a card to. */
     'docket.showAgent': { input: { terminalId: string }; output: { focused: boolean } }

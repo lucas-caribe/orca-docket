@@ -1,7 +1,18 @@
 // The board's menu (ui/menu.ts): where the keyboard starts, what each key does, the listbox markup
 // and where the popover goes in a narrow panel.
 import { assert, test } from 'orca/testing'
-import { itemsOf, menuKey, menuListHtml, placeMenu, startIndex, type MenuGroup } from './menu'
+import {
+  chooseFooter,
+  footerKey,
+  itemsOf,
+  menuFooterHtml,
+  menuKey,
+  menuListHtml,
+  placeMenu,
+  startIndex,
+  type MenuFooter,
+  type MenuGroup,
+} from './menu'
 
 const groups: MenuGroup[] = [
   {
@@ -112,4 +123,108 @@ test('the popover opens under its button, inside a narrow panel, and over it whe
     760,
   )
   assert.deepEqual(low, { left: 10, top: 396, width: 200, maxHeight: 688 })
+})
+
+const footer = (value = 'chat', set: (v: string) => void = () => {}): MenuFooter => ({
+  label: 'Open in',
+  value,
+  forItem: 'n',
+  set,
+  options: [
+    { value: 'chat', label: 'Chat', icon: '<svg class="i"></svg>', title: 'Chat: in Orca' },
+    { value: 'terminal', label: 'Terminal', title: 'Terminal: in a shell' },
+  ],
+})
+
+test('the footer is a labelled group of buttons with the picked one pressed, outside the tab order', () => {
+  const html = menuFooterHtml(footer('terminal'))
+  assert.match(html, /^<div class="menu-foot" role="group" aria-label="Open in">/)
+  assert.match(html, /<span class="menu-foot-label" aria-hidden="true">Open in<\/span>/)
+  assert.match(
+    html,
+    /<button class="menu-seg-opt" type="button" tabindex="-1" data-foot="chat" aria-pressed="false" title="Chat: in Orca"><svg class="i"><\/svg>Chat<\/button>/,
+  )
+  assert.match(
+    html,
+    /data-foot="terminal" aria-pressed="true" title="Terminal: in a shell">Terminal<\/button>/,
+  )
+  assert.ok(
+    menuFooterHtml({ ...footer(), label: 'A "b" <c>' }).includes(
+      'aria-label="A &quot;b&quot; &lt;c&gt;"',
+    ),
+  )
+})
+
+test('Left and Right switch the footer only while its item is active, stopping at the ends', () => {
+  assert.equal(footerKey(footer('chat'), 'n', 'ArrowRight'), 'terminal')
+  assert.equal(footerKey(footer('terminal'), 'n', 'ArrowLeft'), 'chat')
+  // At an end the key is still the footer's, and changes nothing.
+  assert.equal(footerKey(footer('terminal'), 'n', 'ArrowRight'), 'terminal')
+  assert.equal(footerKey(footer('chat'), 'n', 'ArrowLeft'), 'chat')
+  // Other items, other keys, no footer, or no item the footer belongs to: not for the footer.
+  assert.equal(footerKey(footer(), 'a', 'ArrowRight'), null)
+  assert.equal(footerKey(footer(), 'n', 'ArrowDown'), null)
+  assert.equal(footerKey(footer(), 'n', 'Enter'), null)
+  assert.equal(footerKey(undefined, 'n', 'ArrowRight'), null)
+  assert.equal(footerKey({ ...footer(), forItem: undefined }, 'n', 'ArrowRight'), null)
+  assert.equal(footerKey(footer(), undefined, 'ArrowRight'), null)
+  // The list keys are unchanged by it: menuKey still ignores Left and Right.
+  assert.deepEqual(menuKey(items, 3, 'ArrowRight'), { active: 3, act: 'none' })
+})
+
+test('an item with a description is read with it by a screen reader', () => {
+  const html = menuListHtml(
+    'm',
+    {
+      label: 'L',
+      current: 'n',
+      groups: [
+        {
+          items: [
+            { value: 'n', label: 'N', describe: 'Opens in <Chat>' },
+            { value: 'x', label: 'X' },
+          ],
+        },
+      ],
+    },
+    0,
+  )
+  assert.match(
+    html,
+    /id="m-opt-0" data-index="0" aria-selected="true" aria-describedby="m-opt-0-desc"/,
+  )
+  assert.match(html, /<span class="menu-sr" id="m-opt-0-desc">Opens in &lt;Chat&gt;<\/span>/)
+  assert.equal(html.includes('m-opt-1-desc'), false)
+})
+
+test('choosing a footer option sets it once, says what it means, and picks no list item', () => {
+  const set: string[] = []
+  const f: MenuFooter = { ...footer('chat', (v) => set.push(v)), said: (v) => `Opens in ${v}` }
+  assert.equal(chooseFooter(f, 'terminal'), 'Opens in terminal')
+  assert.deepEqual(set, ['terminal'])
+  // Without `said`, the label and the option's name are announced; an unknown option does nothing.
+  assert.equal(
+    chooseFooter(
+      footer('chat', (v) => set.push(v)),
+      'chat',
+    ),
+    'Open in Chat',
+  )
+  assert.equal(chooseFooter(f, 'bogus'), null)
+  assert.deepEqual(set, ['terminal', 'chat'])
+})
+
+test('a disabled footer option cannot be chosen or reached with the arrow keys', () => {
+  const set: string[] = []
+  const f: MenuFooter = {
+    ...footer('terminal', (v) => set.push(v)),
+    options: [
+      { value: 'chat', label: 'Chat', disabled: true },
+      { value: 'terminal', label: 'Terminal' },
+    ],
+  }
+  assert.equal(chooseFooter(f, 'chat'), null)
+  assert.deepEqual(set, [])
+  assert.equal(footerKey(f, 'n', 'ArrowLeft'), 'terminal')
+  assert.match(menuFooterHtml(f), /data-foot="chat" aria-pressed="false" disabled>/)
 })

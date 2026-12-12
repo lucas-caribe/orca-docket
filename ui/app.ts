@@ -47,6 +47,7 @@ import {
   noBoardHtml,
   noFollowHtml,
   projectMenuGroups,
+  sendMenuFooter,
   sendMenuGroups,
   ALL_PROJECTS,
   phasesHtml,
@@ -215,12 +216,14 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
   })
   menus.define('send-target', () => {
     const s = state.sending
-    if (!s || s.loading || s.pending || s.targets.length < 2) return null
+    if (!s || s.loading || s.pending) return null
+    if (s.targets.length < 2 && !s.targets.some((t) => t.kind === 'new')) return null
     return {
       label: 'Send to',
-      groups: sendMenuGroups(s.targets),
+      groups: sendMenuGroups(s.targets, s.surface),
       current: s.choice,
       pick: (value) => store.pickTarget(value),
+      footer: sendMenuFooter(s.targets, s.surface, (v) => store.pickSurface(v), s.canChat),
     }
   })
   /** The phases on show: the roadmap's, or those of the docket project in view (see phasesInView). */
