@@ -815,3 +815,73 @@ test('an older full read that fails last does not mark the card stale after a ne
   await store.changed(3)
   assert.equal(shows, 3)
 })
+
+test('an older refresh reply arriving after a newer open read is dropped', async () => {
+  let mtime = 1
+  const pending: ((c: Card) => void)[] = []
+  let shows = 0
+  const api: Api = {
+    request: async (name) => {
+      if (name === 'docket.list')
+        return { updated: 'u', mtime, cards: [card('web-1', 'review')], board: B }
+      if (name === 'docket.show') {
+        if (++shows === 1) return { card: card('web-1', 'review', { description: 'first' }) }
+        return new Promise((resolve) => pending.push((c) => resolve({ card: c })))
+      }
+      throw new Error(name)
+    },
+  }
+  const store = createStore(api)
+  await store.load()
+  await store.open('web-1')
+  // A reload starts a refresh; then the card is opened again, a newer read.
+  mtime = 2
+  await store.changed(2)
+  await new Promise((r) => setTimeout(r, 0))
+  const reopened = store.open('web-1')
+  assert.equal(pending.length, 2)
+  pending[1](card('web-1', 'review', { description: 'newer' }))
+  await reopened
+  pending[0](card('web-1', 'review', { description: 'older' }))
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(store.state.detail?.description, 'newer')
+})
+
+test('polls while a stale retry is in flight start no second read', async () => {
+  let mtime = 1
+  let shows = 0
+  let failing = false
+  const pending: ((c: Card) => void)[] = []
+  const api: Api = {
+    request: async (name) => {
+      if (name === 'docket.list')
+        return { updated: 'u', mtime, cards: [card('web-1', 'review')], board: B }
+      if (name === 'docket.show') {
+        shows++
+        if (failing) throw new Error('busy')
+        if (shows === 1) return { card: card('web-1', 'review') }
+        return new Promise((resolve) => pending.push((c) => resolve({ card: c })))
+      }
+      throw new Error(name)
+    },
+  }
+  const store = createStore(api)
+  await store.load()
+  await store.open('web-1')
+  failing = true
+  mtime = 2
+  await store.changed(2)
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(shows, 2)
+  // The retry is slow: polls meanwhile start nothing else, and its answer applies.
+  failing = false
+  const retry = store.changed(2)
+  await store.changed(2)
+  await store.changed(2)
+  assert.equal(shows, 3)
+  pending[0](card('web-1', 'review', { description: 'back' }))
+  await retry
+  assert.equal(store.state.detail?.description, 'back')
+  await store.changed(2)
+  assert.equal(shows, 3)
+})

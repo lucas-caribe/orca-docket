@@ -146,7 +146,7 @@ test("the worker lists a docket board's project phases and each card's phase thr
   await worker.deactivate()
 })
 
-test('the list carries no description or check; show answers them in full', async () => {
+test('the list carries no description key and no check; show answers them in full', async () => {
   const dir = boardAt({
     updated: 'u',
     cards: [
@@ -163,7 +163,7 @@ test('the list carries no description or check; show answers them in full', asyn
   })
   const worker = await mountWorker(real, { host: hostAt(dir) })
   const list: any = await worker.request('docket.list')
-  assert.equal(list.cards[0].description, null)
+  assert.equal('description' in list.cards[0], false)
   assert.equal(list.cards[0].check, null)
   const shown: any = await worker.request('docket.show', { id: 'web-1' })
   assert.equal(shown.card.description, 'Why')

@@ -565,8 +565,14 @@ export default function activate(
     }
     // The list carries no long text (Orca caps an answer at 1 MiB); docket.show answers the full card.
     const cards = out.cards.map((c) => {
-      const { what: _what, ...rest } = c as Card & { what?: unknown }
-      return { ...rest, check: null, description: null }
+      const {
+        what: _what,
+        description: _description,
+        ...rest
+      } = c as Card & {
+        what?: unknown
+      }
+      return { ...rest, check: null }
     })
     return {
       ...out,
