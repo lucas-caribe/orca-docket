@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "docket",
   "name": "Orca Docket",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "With agents doing the work, the hard part is knowing where it stands. Orca Docket is the board they keep for you.",
   "author": {
     "name": "Lucas Caribé",

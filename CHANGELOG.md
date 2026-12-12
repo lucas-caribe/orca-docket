@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/lucas-caribe/orca-docket/compare/v0.2.1...v0.3.0) (2026-12-12)
+
+
+### Features
+
+* Start a new agent as an Orca chat or in a terminal ([#17](https://github.com/lucas-caribe/orca-docket/issues/17)) ([ae67c21](https://github.com/lucas-caribe/orca-docket/commit/ae67c21eee2d65da250a4ac9fe57540addfc4517))
+
 ## [0.2.1](https://github.com/lucas-caribe/orca-docket/compare/v0.2.0...v0.2.1) (2026-12-12)
 
 
