@@ -6,6 +6,11 @@ import os
 import sys
 
 
+def silence_stdout():
+    """Points stdout at /dev/null so the flush at interpreter shutdown cannot raise again."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 def run():
     # Isolated mode (-I) keeps the working folder, PYTHONPATH and the user site off sys.path. The
     # package is found by this file's own resolved folder, and nothing else is added.
@@ -22,12 +27,19 @@ def run():
 
     try:
         main(sys.argv[1:])
-        # Flush here so a reader that closed the pipe fails inside this try. Pointing stdout at
-        # /dev/null keeps the flush at interpreter shutdown from raising a second time.
+        # Flush here so a reader that closed the pipe fails inside this try.
         sys.stdout.flush()
     except BrokenPipeError:
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        silence_stdout()
         sys.exit(1)
+    except BaseException:
+        # An error exit still flushes what was printed; a reader that is gone must not turn the
+        # flush at interpreter shutdown into a second error. The original exception goes on.
+        try:
+            sys.stdout.flush()
+        except BrokenPipeError:
+            silence_stdout()
+        raise
 
 
 if __name__ == "__main__":
