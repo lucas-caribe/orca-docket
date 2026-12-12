@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/lucas-caribe/orca-docket/compare/v0.1.1...v0.2.0) (2026-12-12)
+
+
+### Features
+
+* Find text in the open card with Ctrl+F ([#11](https://github.com/lucas-caribe/orca-docket/issues/11)) ([0586d2a](https://github.com/lucas-caribe/orca-docket/commit/0586d2ac4fd68f5961928d01c9d761df460cef11))
+
+
+### Bug Fixes
+
+* Scroll find to the match, not its paragraph ([#13](https://github.com/lucas-caribe/orca-docket/issues/13)) ([f866af6](https://github.com/lucas-caribe/orca-docket/commit/f866af6b573f07d57344dd25e12e5b44035c9c64))
+
 ## [0.1.1](https://github.com/lucas-caribe/orca-docket/compare/v0.1.0...v0.1.1) (2026-12-11)
 
 
