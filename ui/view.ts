@@ -26,7 +26,8 @@ import {
 import { markdownCache } from './markdown'
 import type { Sending, Sent } from './store'
 import type { MenuGroup, MenuItem } from './menu'
-import type { AgentsState, SendTarget } from '../src/protocol'
+import type { AgentsState, SendTarget, Surface } from '../src/protocol'
+import type { MenuFooter } from './menu'
 
 const ESC: Record<string, string> = {
   '&': '&amp;',
@@ -78,6 +79,9 @@ export const ICON = {
   checkCircle: svg('<circle cx="8" cy="8" r="5.75"/><path d="m5.6 8.1 1.7 1.7 3.2-3.5"/>'),
   inbox: svg(
     '<path d="M2.5 9.5 4.25 3.5h7.5l1.75 6v3h-11z"/><path d="M2.5 9.5h3.25l.75 1.5h3l.75-1.5h3.25"/>',
+  ),
+  terminal: svg(
+    '<rect x="2.5" y="3.5" width="11" height="9" rx="2"/><path d="m5.5 7 1.75 1.5L5.5 10M8.75 10.25H10.5"/>',
   ),
   warn: svg('<path d="M8 2.75 14 13H2z"/><path d="M8 6.75v2.75M8 11.25v.25"/>'),
   board: svg(
@@ -549,12 +553,18 @@ const placeOf = (t: SendTarget) => `in ${t.workspace}`
 
 /** The send menu: the sessions in the focused workspace, then a new agent there, each under its
  * header. The items come from the targets alone, so the list can change without the menu. */
-export function sendMenuGroups(targets: readonly SendTarget[]): MenuGroup[] {
+export function sendMenuGroups(
+  targets: readonly SendTarget[],
+  surface: Surface = 'chat',
+): MenuGroup[] {
   const item = (t: SendTarget): MenuItem => ({
     value: t.key,
     label: t.label,
-    detail: targetDetail(t),
+    detail: targetDetail(t, surface),
     icon: targetIcon(t),
+    ...(t.kind === 'new'
+      ? { describe: `Opens in ${surfaceName(surface)}. Left and Right switch it.` }
+      : {}),
   })
   const sessions = targets.filter((t) => t.kind !== 'new')
   const fresh = targets.filter((t) => t.kind === 'new')
@@ -564,13 +574,51 @@ export function sendMenuGroups(targets: readonly SendTarget[]): MenuGroup[] {
   ]
 }
 
-/** A target's second line: how it takes the prompt, and where it is. */
-export function targetDetail(t: SendTarget): string {
+const surfaceName = (s: Surface) => (s === 'terminal' ? 'Terminal' : 'Chat')
+const surfaceIcon = (s: Surface) => (s === 'terminal' ? ICON.terminal : ICON.chat)
+
+/** The footer of the send menu, when it holds a new agent: Open in, Chat | Terminal. It applies to
+ * the new agent only, and Left and Right on that row step through it. */
+export function sendMenuFooter(
+  targets: readonly SendTarget[],
+  surface: Surface,
+  set: (s: Surface) => void,
+): MenuFooter | undefined {
+  const fresh = targets.find((t) => t.kind === 'new')
+  if (!fresh) return undefined
+  return {
+    label: 'Open in',
+    value: surface,
+    forItem: fresh.key,
+    options: [
+      {
+        value: 'chat',
+        label: 'Chat',
+        icon: ICON.chat,
+        title: 'Chat: start the agent as a chat in Orca',
+      },
+      {
+        value: 'terminal',
+        label: 'Terminal',
+        icon: ICON.terminal,
+        title: 'Terminal: start the agent in a terminal',
+      },
+    ],
+    set: (v) => set(v === 'terminal' ? 'terminal' : 'chat'),
+    said: (v) => `Opens in ${surfaceName(v === 'terminal' ? 'terminal' : 'chat')}`,
+  }
+}
+
+/** A target's second line: how it takes the prompt, and where it is. A new agent names the surface
+ * it opens in. */
+export function targetDetail(t: SendTarget, surface: Surface = 'chat'): string {
   if (t.kind === 'chat')
     return t.state === 'idle'
       ? `Idle chat, ${placeOf(t)}`
       : `Working chat, the prompt queues, ${placeOf(t)}`
-  return t.kind === 'agent' ? `Terminal agent at its prompt, ${placeOf(t)}` : placeOf(t)
+  return t.kind === 'agent'
+    ? `Terminal agent at its prompt, ${placeOf(t)}`
+    : `${surfaceName(surface)}, ${placeOf(t)}`
 }
 const targetIcon = (t: SendTarget): string =>
   t.kind === 'chat' ? ICON.chat : t.kind === 'agent' ? ICON.agent : ICON.plus
@@ -581,8 +629,9 @@ export function sendBoxHtml(s: Sending, mod: string): string {
   const field = s.loading
     ? `<div class="send-target is-loading"><span class="sk sk-line" data-w="60"></span></div>`
     : t
-      ? s.targets.length > 1
-        ? `<button class="send-target" type="button" id="send-target" data-menu="send-target" aria-haspopup="listbox" aria-expanded="false" aria-label="Send to: ${esc(t.label)}, ${esc(targetDetail(t))}" title="Pick where the card goes"${s.pending ? ' disabled' : ''}>${targetIcon(t)}<span class="send-target-text"><span class="send-target-name">${esc(t.label)}</span><span class="send-target-place">${esc(targetDetail(t))}</span></span>${ICON.chevron}</button>`
+      ? // A new agent always opens the menu: its Open in row is the only place to pick Chat or Terminal.
+        s.targets.length > 1 || t.kind === 'new'
+        ? `<button class="send-target" type="button" id="send-target" data-menu="send-target" aria-haspopup="listbox" aria-expanded="false" aria-label="Send to: ${esc(t.label)}, ${esc(targetDetail(t, s.surface))}" title="Pick where the card goes"${s.pending ? ' disabled' : ''}>${targetIcon(t)}<span class="send-target-text"><span class="send-target-name">${esc(t.label)}</span><span class="send-target-place">${esc(targetDetail(t, s.surface))}</span></span>${t.kind === 'new' ? `<span class="send-surface" title="Opens in ${surfaceName(s.surface)}">${surfaceIcon(s.surface)}</span>` : ''}${ICON.chevron}</button>`
         : `<div class="send-target is-only" id="send-target" tabindex="-1">${targetIcon(t)}<span class="send-target-text"><span class="send-target-name">${esc(t.label)}</span><span class="send-target-place">${esc(targetDetail(t))}</span></span></div>`
       : `<div class="send-target is-empty">${ICON.warn}<span class="send-target-text"><span class="send-target-name">No agent to send to</span><span class="send-target-place">Focus a workspace on this machine in Orca, then open this again</span></span></div>`
   const prompt = s.loading
@@ -592,14 +641,44 @@ export function sendBoxHtml(s: Sending, mod: string): string {
   return `<div class="send-box" id="send-box" role="group" aria-label="Send to agent"><div class="d-label">Send to</div>${field}<div class="d-label send-prompt-label" id="send-prompt-label">Prompt</div>${prompt}<div class="composer-foot"><span class="hint"><kbd>${esc(mod)}</kbd><kbd>Enter</kbd> to send</span><button class="btn ghost" type="button" data-action="cancel-send"${s.pending ? ' disabled' : ''}>Cancel</button><button class="btn primary" type="button" data-action="send"${ready ? '' : ' disabled'}>${s.pending ? spinner : ICON.send}Send</button></div></div>`
 }
 
-/** After a send: where the card went, with a way to look at that terminal. */
+/** After a send: where the card went, with a way to look at that terminal. A new agent says what
+ * started; when Orca could not confirm the prompt arrived, or says it did not, the line is a warning
+ * (it started, but sending again is the person's call). */
 export function sentHtml(s: Sent): string {
   // A working chat queues the prompt behind its turn; a chat has no terminal to show.
-  const verb = s.target.kind === 'chat' && s.target.state === 'working' ? 'Queued for' : 'Sent to'
+  let verb = s.target.kind === 'chat' && s.target.state === 'working' ? 'Queued for' : 'Sent to'
+  let what = s.target.label
+  let after = ''
+  let warn = false
+  const st = s.started
+  if (s.target.kind === 'new' && st) {
+    const agent = s.target.label.replace(/^New /, '')
+    const line = (t: string) => `<span class="sent-why">${t}</span>`
+    what =
+      st.surface === 'chat'
+        ? `a new ${agent.replace(/ agent$/, ' chat')}`
+        : `a new ${agent} (terminal)`
+    if (st.delivery === 'pending') {
+      // The host's terminal launch: the prompt is typed once the agent is ready, never confirmed.
+      verb = 'Started'
+      what = `a new ${agent} in a terminal`
+      after = line('Orca types the prompt once it is ready.')
+    } else if (st.delivery === 'unconfirmed') {
+      verb = 'Started'
+      warn = true
+      after = line('Orca could not confirm the prompt arrived: look there before sending again.')
+    } else if (st.delivery === 'not-delivered') {
+      verb = 'Started'
+      warn = true
+      after = line('The prompt did not reach it.')
+    }
+    if (st.why) after += line(`Orca opened a terminal instead of a chat: ${esc(st.why)}`)
+    if (st.warning) after += line(esc(st.warning))
+  }
   const show = s.terminalId
     ? '<button class="link-btn" type="button" data-action="show-agent">Show</button>'
     : ''
-  return `<div class="sent" role="status">${ICON.checkCircle}<span class="sent-text">${verb} ${esc(s.target.label)} <span class="sent-place">${esc(`in ${s.target.workspace}`)}</span></span>${show}<button class="icon-btn sm" type="button" data-action="dismiss-sent" aria-label="Dismiss" title="Dismiss">${ICON.close}</button></div>`
+  return `<div class="sent${warn ? ' is-warn' : ''}" role="status">${warn ? ICON.warn : ICON.checkCircle}<span class="sent-text">${verb} ${esc(what)} <span class="sent-place">${esc(`in ${s.target.workspace}`)}</span>${after}</span>${show}<button class="icon-btn sm" type="button" data-action="dismiss-sent" aria-label="Dismiss" title="Dismiss">${ICON.close}</button></div>`
 }
 
 /** `2 · Switch Over and Retire`, or the number alone when the board names no such phase. */

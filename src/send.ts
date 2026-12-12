@@ -3,7 +3,7 @@
 import { accessSync, constants, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
-import type { SendTarget } from './protocol'
+import type { SendTarget, Started, Surface } from './protocol'
 /** The agent a new target starts. Orca's host API names no default agent, so the label says which. */
 export const NEW_AGENT = { id: 'claude', name: 'Claude' }
 /** One line: a terminal takes a newline as Enter, and a control character as a key. */
@@ -206,4 +206,110 @@ export function targetsIn(
       label: `New ${NEW_AGENT.name} agent`,
     })
   return out
+}
+
+/** The surface a request names, or null for anything else. */
+export const parseSurface = (v: unknown): Surface | null =>
+  v === 'chat' || v === 'terminal' ? v : null
+
+/** What a new agent starts as when nothing valid is remembered. */
+export const DEFAULT_SURFACE: Surface = 'chat'
+
+/** The `--worktree` selector that names workspace `id` of the host API exactly (checked against
+ * `orca worktree show`): a git worktree's id (`identity:<key>`) and a folder workspace's (`folder:<id>`)
+ * are selectors as they are; a `<repo-uuid>::<path>` id goes after `id:`. Any other form is refused:
+ * Orca would answer `selector_not_found` or take the wrong workspace. Never `active`, `current` or a
+ * bare path: focus can move, and a path can match two registrations. */
+export function worktreeSelector(id: string): string {
+  const refuse = () =>
+    new Error(
+      `Orca's command line cannot name workspace ${oneLine(id)}, so it cannot start a chat there. Nothing was sent.`,
+    )
+  if (!id || /[\p{Cc}]/u.test(id) || id !== id.trim()) throw refuse()
+  if (/^(identity|folder):\S+$/.test(id)) return id
+  if (/^[A-Za-z0-9-]+::\/\S.*$/.test(id)) return `id:${id}`
+  throw refuse()
+}
+
+/** The arguments that start a new Claude agent in workspace `workspaceId` as a chat, with `prompt`.
+ * No `--focus`: the tab opens without taking focus from what the person is doing. */
+export const chatLaunchArgs = (workspaceId: string, prompt: string): string[] => [
+  'agent',
+  'launch',
+  '--agent',
+  NEW_AGENT.id,
+  '--worktree',
+  worktreeSelector(workspaceId),
+  '--surface',
+  'chat',
+  '--prompt',
+  prompt,
+  '--json',
+]
+
+/** What `orca agent launch --json` answered (`{ ok, result: { outcome: { kind }, receipt: { detail },
+ * prompt: { outcome }, warning } }`, Orca's CLI `agents/agent-launch-request.js` and the host's launch
+ * code): a `structured` outcome is a chat, a `terminal` one a terminal. `why` is Orca's reason when a
+ * chat was asked for and a terminal started. The prompt outcome `journaled` (chat) or
+ * `handed-to-terminal` is delivered; `unconfirmed` and `not-delivered` are Orca's own words; a missing
+ * or unknown one counts as unconfirmed.
+ *
+ * The CLI ran, so the launch may have started: an answer that is not JSON, has no known outcome or
+ * says `ok: false` without an error code throws with `unknownOutcome` set, and the caller tells the
+ * person to look before sending again. Only `ok: false` with an error code Orca raises before it
+ * starts anything is a plain failure. */
+export function parseLaunch(stdout: string): Started {
+  let data: {
+    ok?: boolean
+    result?: {
+      outcome?: { kind?: unknown }
+      receipt?: { detail?: unknown }
+      prompt?: { outcome?: unknown }
+      warning?: unknown
+    }
+  } | null
+  try {
+    data = JSON.parse(stdout)
+  } catch {
+    throw unknownLaunch('orca agent launch did not answer JSON')
+  }
+  if (!data || typeof data !== 'object') throw unknownLaunch('orca agent launch answered nothing')
+  if (data.ok !== true) throw launchFailure(data)
+  const r = data.result
+  const kind = r?.outcome?.kind
+  if (kind !== 'structured' && kind !== 'terminal')
+    throw unknownLaunch('orca agent launch answered no known outcome')
+  const said = r?.prompt?.outcome
+  const delivery =
+    said === 'journaled' || said === 'handed-to-terminal'
+      ? 'delivered'
+      : said === 'not-delivered'
+        ? 'not-delivered'
+        : 'unconfirmed'
+  const note = typeof r?.warning === 'string' ? oneLine(r.warning) : ''
+  const detail = typeof r?.receipt?.detail === 'string' ? oneLine(r.receipt.detail) : ''
+  return {
+    surface: kind === 'structured' ? 'chat' : 'terminal',
+    why: kind === 'structured' ? null : detail || 'Orca started it in a terminal',
+    delivery,
+    warning: note || null,
+  }
+}
+
+const unknownLaunch = (message: string): Error =>
+  Object.assign(new Error(message), { unknownOutcome: true })
+
+/** The error of an answer that is `ok: false`: plain when it names an error code and no operation
+ * (Orca refused before starting), else of unknown outcome. */
+function launchFailure(data: unknown): Error {
+  const e = (data as { error?: { code?: unknown; data?: { operationId?: unknown } } } | null)?.error
+  const code = typeof e?.code === 'string' ? e.code : undefined
+  const operationId = typeof e?.data?.operationId === 'string' ? e.data.operationId : undefined
+  const message = cliError(data) ?? 'orca agent launch did not say it started an agent'
+  const unknown = !code || !!operationId || code === 'agent_session_operation_unknown'
+  return Object.assign(new Error(message), {
+    ...(code ? { orcaCode: code } : {}),
+    ...(operationId ? { operationId } : {}),
+    ...(unknown ? { unknownOutcome: true } : {}),
+  })
 }

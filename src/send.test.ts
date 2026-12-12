@@ -17,12 +17,16 @@ import * as main from './worker'
 import { launcherPath } from './agents'
 import {
   buildPrompt,
+  chatLaunchArgs,
   chatTargetsIn,
   findOrcaCli,
   inWorkspace,
   parseAgentList,
+  parseLaunch,
+  parseSurface,
   shownPath,
   targetsIn,
+  worktreeSelector,
   wsLabel,
   type CliAgent,
   type Running,
@@ -130,12 +134,13 @@ writeFileSync(
 chmodSync(CLI, 0o755)
 const STORE = mkdtempSync(join(tmpdir(), 'docket-send-store-'))
 // A stand-in for Orca's CLI: `agent list --json` answers the chats in ORCA_CHATS, `agent send` answers
-// accepted; ORCA_MODE makes either fail (or the send hang). Every call's argv goes to ORCA_LOG.
+// accepted and `agent launch` a started chat; ORCA_MODE makes them fail, hang or answer otherwise. Every call's argv goes to ORCA_LOG.
 // No test runs the real Orca CLI, so no real session is ever listed or sent to.
 const ORCA = join(STUBS, 'orca')
 const ORCA_CHATS = join(STUBS, 'orca-chats.json')
 const ORCA_LOG = join(STUBS, 'orca-calls.json')
 const ORCA_MODE = join(STUBS, 'orca-mode')
+const ORCA_ENV = join(STUBS, 'orca-env.json')
 writeFileSync(
   ORCA,
   `#!/usr/bin/env node
@@ -153,6 +158,24 @@ if (a[0] === 'agent' && a[1] === 'list') {
   if (mode === 'fail-send') fail('that chat is closed')
   if (mode === 'hang-send') { setTimeout(() => process.stdout.write(JSON.stringify({ ok: true, result: {} })), 3000); return }
   process.stdout.write(JSON.stringify({ ok: true, result: { requestId: 'r-1', accepted: true } }))
+} else if (a[0] === 'agent' && a[1] === 'launch') {
+  const out = (result) => process.stdout.write(JSON.stringify({ ok: true, result }))
+  const failWith = (code, message, data) => { process.stdout.write(JSON.stringify({ ok: false, error: { code, message, ...(data ? { data } : {}) } })); process.exit(1) }
+  if (mode === 'fail-launch') fail('Orca cannot open Claude as a chat there')
+  if (mode === 'launch-unknown-op') failWith('agent_session_operation_unknown', 'Orca could not confirm the launch outcome', { operationId: 'op-9' })
+  if (mode === 'launch-op-id') failWith('runtime_error', 'The connection dropped', { operationId: 'op-9' })
+  if (mode === 'launch-surface') failWith('agent_launch_surface_unavailable', 'Claude cannot open as a chat here')
+  if (mode === 'hang-launch') { setTimeout(() => out({ outcome: { kind: 'structured' } }), 3000); return }
+  if (mode === 'launch-unknown') return out({ outcome: { kind: 'mystery' } })
+  if (mode === 'launch-empty') return out({})
+  if (mode === 'launch-notok') return process.stdout.write(JSON.stringify({ ok: false }))
+  if (mode === 'launch-text') return process.stdout.write('started')
+  if (mode === 'launch-terminal') return out({ outcome: { kind: 'terminal', handle: 'term_1' }, receipt: { detail: 'Chat is not available for Claude on this host' }, prompt: { delivery: 'submit', outcome: 'not-delivered' }, warning: 'The prompt was not typed.', operationId: 'op-1' })
+  if (mode === 'launch-unconfirmed') return out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, receipt: { detail: 'Started as a chat' }, prompt: { delivery: 'submit', outcome: 'unconfirmed' }, operationId: 'op-1' })
+  if (mode === 'launch-warn') return out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, prompt: { delivery: 'submit', outcome: 'journaled' }, warning: 'Setup scripts are still running.' })
+  if (mode === 'launch-noprompt') return out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, receipt: { detail: 'Started as a chat' } })
+  if (mode === 'launch-env') fs.writeFileSync(${JSON.stringify(ORCA_ENV)}, JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('ORCA_')))))
+  out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, receipt: { detail: 'Started as a chat' }, prompt: { delivery: 'submit', outcome: 'journaled', messageId: 'm-1' }, operationId: 'op-1' })
 } else fail('unexpected command')
 `,
 )
@@ -257,7 +280,11 @@ const GRANTED = [
   'agent:read',
   'terminal:send',
 ]
-function host(w: World = world(), capabilities: string[] = GRANTED) {
+function host(
+  w: World = world(),
+  capabilities: string[] = GRANTED,
+  workspaces: readonly unknown[] = WORKSPACES,
+) {
   return mockHost({
     capabilities,
     results: {
@@ -267,7 +294,7 @@ function host(w: World = world(), capabilities: string[] = GRANTED) {
         displayName: w.focus,
         terminals: [{ id: 't-shell', title: 'zsh' }, { id: 't-idle' }, { id: 't-busy' }],
       }),
-      'workspace.list': () => ({ workspaces: WORKSPACES, truncated: false }),
+      'workspace.list': () => ({ workspaces, truncated: false }),
       'agents.list': (p: { workspaceId: string }) => ({ agents: w.agents[p.workspaceId] ?? [] }),
       'terminal.sendText': () => ({ accepted: true }),
       'agent.launch': () => ({ terminalId: 't-new' }),
@@ -320,7 +347,7 @@ test('send types the prompt into an idle agent, or launches a new agent with it,
   assert.deepEqual(h.callsOf('terminal.sendText'), [
     { terminalId: 't-idle', text: PROMPT, enter: true },
   ])
-  const two: any = await send(w, { kind: 'new', workspaceId: 'focus' })
+  const two: any = await send(w, { kind: 'new', workspaceId: 'focus' }, { surface: 'terminal' })
   assert.equal(two.terminalId, 't-new')
   assert.deepEqual(h.callsOf('agent.launch'), [
     { workspaceId: 'focus', agent: 'claude', prompt: PROMPT },
@@ -396,7 +423,10 @@ test('send refuses a changed prompt, a board the worker did not resolve, an unkn
   const h = host()
   const w = await worker(h)
   const t = { kind: 'new', workspaceId: 'focus' }
-  await assert.rejects(() => send(w, t, { prompt: 'echo hi' }), /changed since the preview/)
+  await assert.rejects(
+    () => send(w, t, { prompt: 'echo hi', surface: 'chat' }),
+    /changed since the preview/,
+  )
   await assert.rejects(() => send(w, t, { board: '/tmp/other.json' }), /Unknown board/)
   await assert.rejects(() => send(w, t, { id: 'web-1' }), /no card web-1/)
   await assert.rejects(() => send(w, t, { id: '--json' }), /Invalid card id/)
@@ -456,11 +486,12 @@ test('one send per target at a time, then a cooldown; another target is not held
     )
     // A new agent in the workspace is another target.
     assert.equal(
-      ((await send(w, { kind: 'new', workspaceId: 'focus' })) as any).terminalId,
+      ((await send(w, { kind: 'new', workspaceId: 'focus' }, { surface: 'terminal' })) as any)
+        .terminalId,
       't-new',
     )
     await assert.rejects(
-      () => send(w, { kind: 'new', workspaceId: 'focus' }),
+      () => send(w, { kind: 'new', workspaceId: 'focus' }, { surface: 'terminal' }),
       /A card just went to New Claude agent/,
     )
     assert.equal(h.callsOf('terminal.sendText').length, 1)
@@ -847,5 +878,444 @@ test("a terminal agent's state is read after the chat listing, right before it i
   )
   assert.deepEqual(h.callsOf('terminal.sendText'), [])
   orcaWorld()
+  await w.deactivate()
+})
+
+// A new agent: a chat through Orca's CLI by default, or the host's terminal launch (Chat | CLI).
+// A git worktree workspace as the host names it: `identity:<key>`.
+const FID = 'identity:wt2:local:00000000-0000-4000-8000-0000000000aa'
+const NEW = { kind: 'new', workspaceId: FID }
+/** A host whose focused workspace is `id`, with no agents. */
+const hostAt = (id = FID) =>
+  host({ focus: id, agents: {} }, GRANTED, [
+    { id, kind: 'worktree', name: 'focus', path: '/w/focus', branch: 'b', hostId: 'local' },
+  ])
+const launches = () => orcaCalls().filter((a) => a[1] === 'launch')
+
+test('the remembered surface is chat until a pick is saved, and the preview returns the pick', async () => {
+  const h = hostAt()
+  const w = await worker(h)
+  const preview = async () =>
+    ((await w.request('docket.sendPreview', { id: 'web-96', board: FILE })) as any).surface
+  assert.equal(await preview(), 'chat')
+  assert.deepEqual(await w.request('docket.setSurface', { surface: 'terminal' }), {
+    surface: 'terminal',
+  })
+  assert.equal(h.data().storage[main.SURFACE_KEY], 'terminal')
+  assert.equal(await preview(), 'terminal')
+  await w.request('docket.setSurface', { surface: 'chat' })
+  assert.equal(await preview(), 'chat')
+  assert.deepEqual(h.refusals, [])
+  await w.deactivate()
+  // An unrecognised stored value reads as chat.
+  const odd = mockHost({
+    capabilities: GRANTED,
+    storage: { [main.SURFACE_KEY]: 'tab' },
+    results: {
+      'workspace.readContext': () => ({
+        workspaceId: 'focus',
+        branch: '',
+        displayName: 'f',
+        terminals: [],
+      }),
+      'workspace.list': () => ({ workspaces: WORKSPACES, truncated: false }),
+      'agents.list': () => ({ agents: [] }),
+    },
+  })
+  const o = await worker(odd)
+  assert.equal(
+    ((await o.request('docket.sendPreview', { id: 'web-96', board: FILE })) as any).surface,
+    'chat',
+  )
+  await o.deactivate()
+})
+
+test('an invalid surface is refused when saved and when sent for a new agent', async () => {
+  orcaWorld()
+  const h = hostAt()
+  const w = await worker(h)
+  for (const surface of ['tab', '', null, undefined, 1, 'CHAT', { x: 1 }])
+    await assert.rejects(
+      () => w.request('docket.setSurface', { surface } as any),
+      /surface must be chat or terminal/,
+    )
+  assert.equal(h.data().storage[main.SURFACE_KEY], undefined)
+  for (const surface of ['tab', '', null, undefined, 1])
+    await assert.rejects(
+      () => send(w, NEW, { surface }),
+      /Say whether the new agent starts as a chat or in a terminal\. Nothing was sent/,
+    )
+  assert.deepEqual(launches(), [])
+  assert.deepEqual(h.callsOf('agent.launch'), [])
+  // The stored pick does not stand in for the page's: terminal is stored, nothing is sent without one.
+  await w.request('docket.setSurface', { surface: 'terminal' })
+  await assert.rejects(() => send(w, NEW), /Say whether/)
+  assert.deepEqual(h.callsOf('agent.launch'), [])
+  await w.deactivate()
+})
+
+test('a chat launch runs Orca CLI with exactly the expected arguments and no host launch', async () => {
+  orcaWorld()
+  const h = hostAt()
+  const w = await worker(h)
+  // The stored pick is terminal; the surface the page sent is what runs.
+  await w.request('docket.setSurface', { surface: 'terminal' })
+  const out: any = await send(w, NEW, { surface: 'chat' })
+  assert.deepEqual(launches(), [
+    [
+      'agent',
+      'launch',
+      '--agent',
+      'claude',
+      '--worktree',
+      `${FID}`,
+      '--surface',
+      'chat',
+      '--prompt',
+      PROMPT,
+      '--json',
+    ],
+  ])
+  assert.equal(launches()[0].includes('--focus'), false)
+  assert.deepEqual(h.callsOf('agent.launch'), [])
+  assert.equal(out.terminalId, null)
+  assert.deepEqual(out.started, {
+    surface: 'chat',
+    why: null,
+    delivery: 'delivered',
+    warning: null,
+  })
+  assert.equal(out.target.kind, 'new')
+  assert.deepEqual(h.refusals, [])
+  await w.deactivate()
+})
+
+test('the CLI choice launches through the host as before, whatever is stored', async () => {
+  orcaWorld()
+  const h = hostAt()
+  const w = await worker(h)
+  const out: any = await send(w, NEW, { surface: 'terminal' })
+  assert.deepEqual(h.callsOf('agent.launch'), [
+    { workspaceId: FID, agent: 'claude', prompt: PROMPT },
+  ])
+  assert.deepEqual(launches(), [])
+  assert.equal(out.terminalId, 't-new')
+  assert.deepEqual(out.started, {
+    surface: 'terminal',
+    why: null,
+    delivery: 'pending',
+    warning: null,
+  })
+  assert.deepEqual(await w.request('docket.showAgent', { terminalId: 't-new' }), { focused: true })
+  await w.deactivate()
+})
+
+test('a chat that Orca opened as a terminal is a sent card, with the reason and no Show', async () => {
+  orcaWorld([], 'launch-terminal')
+  const h = hostAt()
+  const w = await worker(h)
+  const out: any = await send(w, NEW, { surface: 'chat' })
+  assert.equal(out.terminalId, null)
+  assert.deepEqual(out.started, {
+    surface: 'terminal',
+    why: 'Chat is not available for Claude on this host',
+    delivery: 'not-delivered',
+    warning: 'The prompt was not typed.',
+  })
+  await assert.rejects(
+    () => w.request('docket.showAgent', { terminalId: 'term_1' }),
+    /Only an agent a card was sent to/,
+  )
+  orcaWorld()
+  await w.deactivate()
+})
+
+test('a launch Orca refused with an error code is a plain failure; an answer the worker cannot read may have started the agent', async () => {
+  const before = main.SEND_COOLDOWN.ms
+  main.SEND_COOLDOWN.ms = 0
+  const h = hostAt()
+  const w = await worker(h)
+  try {
+    const mayHave =
+      /did not answer in time: the card may have been sent\. Look there before sending it again\./
+    for (const [mode, why] of [
+      ['fail-launch', /orca agent launch failed: Orca cannot open Claude as a chat there/],
+      // Exit 0, but the answer says nothing sure: the agent may be running.
+      ['launch-notok', mayHave],
+      ['launch-text', mayHave],
+      ['launch-empty', mayHave],
+      ['launch-unknown', mayHave],
+    ] as const) {
+      orcaWorld([], mode)
+      await assert.rejects(() => send(w, NEW, { surface: 'chat' }), why)
+      assert.equal(launches().length, 1)
+    }
+    assert.deepEqual(h.callsOf('agent.launch'), [])
+  } finally {
+    main.SEND_COOLDOWN.ms = before
+    orcaWorld()
+    await w.deactivate()
+  }
+})
+
+test('a chat launch that times out says the card may have been sent, and the gate stays shut', async () => {
+  const before = { ...main.ORCA_TIMEOUTS }
+  main.ORCA_TIMEOUTS.launchMs = 300
+  orcaWorld([], 'hang-launch')
+  const w = await worker(hostAt())
+  try {
+    await assert.rejects(
+      () => send(w, NEW, { surface: 'chat' }),
+      /New Claude agent in .* did not answer in time: the card may have been sent\. Look there before sending it again\./,
+    )
+    await assert.rejects(
+      () => send(w, NEW, { surface: 'chat' }),
+      /A card just went to New Claude agent/,
+    )
+  } finally {
+    Object.assign(main.ORCA_TIMEOUTS, before)
+    orcaWorld()
+    await w.deactivate()
+  }
+})
+
+test('the launch helpers: selectors, arguments and the answer', () => {
+  assert.equal(parseSurface('chat'), 'chat')
+  assert.equal(parseSurface('terminal'), 'terminal')
+  assert.equal(parseSurface('cli'), null)
+  assert.equal(
+    worktreeSelector('71f265e5-644d-409f-b987-49bd4813c783::/home/me/code/app'),
+    'id:71f265e5-644d-409f-b987-49bd4813c783::/home/me/code/app',
+  )
+  assert.equal(
+    worktreeSelector('folder:00000000-0000-4000-8000-000000000000'),
+    'folder:00000000-0000-4000-8000-000000000000',
+  )
+  assert.equal(
+    worktreeSelector('identity:wt2:local:e21795a9-221c-4ad0-b4f9-2e8fb60acde4'),
+    'identity:wt2:local:e21795a9-221c-4ad0-b4f9-2e8fb60acde4',
+  )
+  // Any other form is refused before anything runs: active, current, a bare path, a bare id, a
+  // control character, a prefix with nothing after it.
+  for (const bad of [
+    '',
+    'focus',
+    'active',
+    'current',
+    '/w/app',
+    'identity:',
+    'folder:',
+    'id:x::/p',
+    'a\nb',
+    'x::rel',
+    ' identity:k',
+  ])
+    assert.throws(() => worktreeSelector(bad), /cannot name workspace.*Nothing was sent/)
+  assert.equal(
+    chatLaunchArgs('identity:k', 'p').join(' '),
+    'agent launch --agent claude --worktree identity:k --surface chat --prompt p --json',
+  )
+  const ok = (outcome: unknown, detail?: unknown) =>
+    JSON.stringify({ ok: true, result: { outcome, receipt: { detail } } })
+  assert.deepEqual(parseLaunch(ok({ kind: 'structured' }, 'x')), {
+    surface: 'chat',
+    why: null,
+    delivery: 'unconfirmed',
+    warning: null,
+  })
+  assert.deepEqual(parseLaunch(ok({ kind: 'terminal' }, 'no\nchat')), {
+    surface: 'terminal',
+    why: 'no chat',
+    delivery: 'unconfirmed',
+    warning: null,
+  })
+  assert.equal(parseLaunch(ok({ kind: 'terminal' })).why, 'Orca started it in a terminal')
+  assert.throws(
+    () => parseLaunch(JSON.stringify({ result: { outcome: { kind: 'structured' } } })),
+    /did not say it started/,
+  )
+  assert.throws(() => parseLaunch('null'), /answered nothing/)
+})
+
+test('a workspace whose id has no selector form is refused before Orca runs, saying nothing was sent', async () => {
+  orcaWorld()
+  const h = hostAt('focus')
+  const w = await worker(h)
+  await assert.rejects(
+    () => send(w, { kind: 'new', workspaceId: 'focus' }, { surface: 'chat' }),
+    /cannot name workspace focus.*Nothing was sent/,
+  )
+  assert.deepEqual(launches(), [])
+  assert.deepEqual(h.callsOf('agent.launch'), [])
+  await w.deactivate()
+})
+
+test('a chat launch passes the selector forms Orca takes: identity, folder and repo id with a path', async () => {
+  const before = main.SEND_COOLDOWN.ms
+  main.SEND_COOLDOWN.ms = 0
+  try {
+    for (const [id, selector] of [
+      [FID, FID],
+      [
+        'folder:00000000-0000-4000-8000-0000000000bb',
+        'folder:00000000-0000-4000-8000-0000000000bb',
+      ],
+      [
+        '71f265e5-644d-409f-b987-49bd4813c783::/w/focus',
+        'id:71f265e5-644d-409f-b987-49bd4813c783::/w/focus',
+      ],
+    ]) {
+      orcaWorld()
+      const w = await worker(hostAt(id))
+      await send(w, { kind: 'new', workspaceId: id }, { surface: 'chat' })
+      assert.equal(launches()[0][launches()[0].indexOf('--worktree') + 1], selector)
+      await w.deactivate()
+    }
+  } finally {
+    main.SEND_COOLDOWN.ms = before
+  }
+})
+
+test('the prompt delivery Orca reports reaches the page: delivered, unconfirmed, not delivered, and none', async () => {
+  const before = main.SEND_COOLDOWN.ms
+  main.SEND_COOLDOWN.ms = 0
+  const w = await worker(hostAt())
+  try {
+    const run = async (mode: string) => {
+      orcaWorld([], mode)
+      return ((await send(w, NEW, { surface: 'chat' })) as any).started
+    }
+    assert.equal((await run('')).delivery, 'delivered')
+    // Orca's warning comes through on a delivered launch too.
+    const warned = await run('launch-warn')
+    assert.equal(warned.delivery, 'delivered')
+    assert.equal(warned.warning, 'Setup scripts are still running.')
+    assert.deepEqual(await run('launch-unconfirmed'), {
+      surface: 'chat',
+      why: null,
+      delivery: 'unconfirmed',
+      warning: null,
+    })
+    const lost = await run('launch-terminal')
+    assert.equal(lost.delivery, 'not-delivered')
+    assert.equal(lost.warning, 'The prompt was not typed.')
+    // An answer without a prompt outcome is not confirmed either.
+    assert.equal((await run('launch-noprompt')).delivery, 'unconfirmed')
+  } finally {
+    main.SEND_COOLDOWN.ms = before
+    orcaWorld()
+    await w.deactivate()
+  }
+  assert.deepEqual(
+    parseLaunch(
+      JSON.stringify({
+        ok: true,
+        result: { outcome: { kind: 'terminal' }, prompt: { outcome: 'handed-to-terminal' } },
+      }),
+    ),
+    {
+      surface: 'terminal',
+      why: 'Orca started it in a terminal',
+      delivery: 'delivered',
+      warning: null,
+    },
+  )
+})
+
+test('a launch Orca could not settle says the card may have been sent, and is never retried', async () => {
+  const before = main.SEND_COOLDOWN.ms
+  main.SEND_COOLDOWN.ms = 0
+  const w = await worker(hostAt())
+  try {
+    for (const mode of ['launch-unknown-op', 'launch-op-id']) {
+      orcaWorld([], mode)
+      await assert.rejects(
+        () => send(w, NEW, { surface: 'chat' }),
+        /did not answer in time: the card may have been sent\. Look there before sending it again\./,
+      )
+      // One launch, no second try on its own.
+      assert.equal(launches().length, 1)
+    }
+    // A plain refusal with no operation id stays a plain failure.
+    orcaWorld([], 'fail-launch')
+    await assert.rejects(
+      () => send(w, NEW, { surface: 'chat' }),
+      /orca agent launch failed: Orca cannot open/,
+    )
+  } finally {
+    main.SEND_COOLDOWN.ms = before
+    orcaWorld()
+    await w.deactivate()
+  }
+})
+
+test('a chat Orca refuses up front says to pick Terminal, and nothing was sent', async () => {
+  orcaWorld([], 'launch-surface')
+  const w = await worker(hostAt())
+  await assert.rejects(
+    () => send(w, NEW, { surface: 'chat' }),
+    /^Error: Orca cannot open Claude as a chat here\. Nothing was sent: pick Terminal under Open in\.$/,
+  )
+  orcaWorld()
+  await w.deactivate()
+})
+
+test("Orca's CLI runs with only the profile variable of the ORCA_* and ANTIGRAVITY_* ones", async () => {
+  const given: Record<string, string> = {
+    ORCA_USER_DATA_PATH: '/profile/orca',
+    ORCA_ENVIRONMENT: 'remote',
+    ORCA_PAIRING_CODE: 'orca://pair?x',
+    ORCA_REMOTE_PAIRING: 'orca://pair?y',
+    ORCA_AGENT_SESSION_ID: 'a',
+    ORCA_AGENT_SESSION_SPAWN_TOKEN: 'b',
+    ORCA_AGENT_SESSION_TOOL_TOKEN: 'c',
+    ORCA_SHARED_TOOL_PROCESS_PROVIDER: 'antigravity',
+    ORCA_TERMINAL_HANDLE: 'term_1',
+    ORCA_APP_EXECUTABLE: '/opt/orca',
+    ORCA_SOMETHING_NEW: 'x',
+    ANTIGRAVITY_CONVERSATION_ID: 'conv',
+    HERMES_SESSION_ID: 'h',
+    UNRELATED_SETTING: 'kept',
+  }
+  const saved = Object.keys(given).map((n) => [n, process.env[n]] as const)
+  Object.assign(process.env, given)
+  orcaWorld([], 'launch-env')
+  const w = await worker(hostAt())
+  try {
+    await send(w, NEW, { surface: 'chat' })
+    const seen = JSON.parse(readFileSync(ORCA_ENV, 'utf8'))
+    // The stand-in writes every ORCA_* variable it received: only the profile path is there.
+    assert.deepEqual(seen, { ORCA_USER_DATA_PATH: '/profile/orca' })
+  } finally {
+    for (const [n, v] of saved) {
+      if (v === undefined) delete process.env[n]
+      else process.env[n] = v
+    }
+    orcaWorld()
+    await w.deactivate()
+  }
+})
+
+test('a rejecting storage read gives a preview that defaults to chat', async () => {
+  const h = mockHost({
+    capabilities: GRANTED,
+    results: {
+      'storage.get': () => {
+        throw new Error('storage is down')
+      },
+      'workspace.readContext': () => ({
+        workspaceId: 'focus',
+        branch: '',
+        displayName: 'f',
+        terminals: [],
+      }),
+      'workspace.list': () => ({ workspaces: WORKSPACES, truncated: false }),
+      'agents.list': () => ({ agents: [] }),
+    },
+  })
+  const w = await worker(h)
+  const out: any = await w.request('docket.sendPreview', { id: 'web-96', board: FILE })
+  assert.equal(out.surface, 'chat')
+  assert.ok(out.prompt.startsWith('Board card web-96'))
   await w.deactivate()
 })

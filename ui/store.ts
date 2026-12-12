@@ -9,6 +9,8 @@ import type {
   Bound,
   SendChoice,
   SendTarget,
+  Started,
+  Surface,
   Where,
   WriteResult,
 } from '../src/protocol'
@@ -63,7 +65,9 @@ export type State = {
 }
 
 /** Send to agent on the open card: the prompt the worker built, its targets in order and the one
- * picked (`choice`, a target's key); `loading` until the preview answers, `pending` while it sends. */
+ * picked (`choice`, a target's key); `loading` until the preview answers, `pending` while it sends.
+ * `surface` is what a new agent starts as (the Chat | CLI switch): the worker's remembered pick, then
+ * the person's. */
 export type Sending = {
   id: string
   loading: boolean
@@ -71,9 +75,16 @@ export type Sending = {
   prompt: string
   targets: SendTarget[]
   choice: string
+  surface: Surface
 }
 /** The last card sent from this detail, and where it went. */
-export type Sent = { id: string; target: SendTarget; terminalId: string | null }
+export type Sent = {
+  id: string
+  target: SendTarget
+  terminalId: string | null
+  /** What a new agent became, and Orca's reason when a chat fell back to a terminal. */
+  started?: Started
+}
 
 /** What the page sends for a target: only its id, never its label or the prompt as the target. */
 export const choiceOf = (t: SendTarget): SendChoice =>
@@ -473,6 +484,7 @@ export function createStore(
         prompt: '',
         targets: [],
         choice: '',
+        surface: 'chat',
       }
       state.sending = sending
       emit()
@@ -482,6 +494,7 @@ export function createStore(
         sending.prompt = String(answer.prompt ?? '')
         sending.targets = answer.targets ?? []
         sending.choice = sending.targets[0]?.key ?? ''
+        sending.surface = answer.surface === 'terminal' ? 'terminal' : 'chat'
       } catch (e) {
         if (state.sending !== sending) return
         state.sending = null
@@ -496,6 +509,15 @@ export function createStore(
     pickTarget(key: string): void {
       if (state.sending?.targets.some((t) => t.key === key)) state.sending.choice = key
       emit()
+    },
+    /** The Chat | CLI switch: applies to this send at once and asks the worker to remember it. A failed
+     * save is not shown: the pick still goes with this send. */
+    pickSurface(surface: Surface): void {
+      const s = state.sending
+      if (!s || s.pending || (surface !== 'chat' && surface !== 'terminal')) return
+      s.surface = surface
+      emit()
+      api.request('docket.setSurface', { surface }).catch(() => {})
     },
     /** Closes the preview; not while its send is in flight, so the card cannot go out twice. */
     cancelSend(): boolean {
@@ -525,6 +547,7 @@ export function createStore(
           board,
           target: choiceOf(target),
           prompt: s.prompt,
+          ...(target.kind === 'new' ? { surface: s.surface } : {}),
         })
         if (state.sending === s) {
           state.sending = null
@@ -532,6 +555,7 @@ export function createStore(
             id: s.id,
             target: answer.target ?? target,
             terminalId: answer.terminalId ?? null,
+            ...(answer.started ? { started: answer.started } : {}),
           }
         }
         return true
