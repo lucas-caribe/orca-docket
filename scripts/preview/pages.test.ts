@@ -131,11 +131,12 @@ test('the find states carry the query as a data attribute, never in the script',
   for (const name of [
     'detail-find',
     'detail-find-spanning',
+    'detail-find-code',
     'detail-find-none',
     'tab-detail-find',
   ]) {
     const h = html(name)
-    assert.ok(/data-find="(settings|settings form|zzz)"/.test(h), name)
+    assert.ok(/data-find="(settings|settings form|retries|zzz)"/.test(h), name)
     assert.ok(h.includes('id="find-count"'), name)
     assert.ok(!/settings|zzz/.test(scripts(h).join()), name)
   }
