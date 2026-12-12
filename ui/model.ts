@@ -71,7 +71,7 @@ export const unmetDeps = (all: readonly Card[], c: Card): string[] =>
 export function matches(c: Card, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [c.id, c.title, c.ref, c.repo, c.model, c.project].some((v) =>
+  return [c.id, c.title, c.description, c.ref, c.repo, c.model, c.project].some((v) =>
     v?.toLowerCase().includes(q),
   )
 }

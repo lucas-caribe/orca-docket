@@ -13,6 +13,8 @@ export interface Card {
   id: string
   project: string
   title: string
+  /** Markdown: what the work is and why. Absent on a card without one. */
+  description?: string | null
   status: Status
   model: string | null
   ref: string | null

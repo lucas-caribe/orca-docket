@@ -100,6 +100,13 @@ test('search matches id, title, ref, repo and model, ignoring case', () => {
   assert.equal(matches(c, 'nothing'), false)
 })
 
+test('search also matches the description', () => {
+  const c = card('web-8', 'pending', { description: 'The lookup takes the **first** PR' })
+  assert.ok(matches(c, 'LOOKUP'))
+  assert.equal(matches(c, 'second'), false)
+  assert.equal(matches(card('web-9', 'pending'), 'lookup'), false)
+})
+
 test('progress leaves archived cards out of both parts', () => {
   const p = progress([
     card('a', 'done'),

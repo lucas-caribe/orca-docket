@@ -290,7 +290,10 @@ test(
     assert.equal(docket(home, root, ['add', 'orca', 'One']).out, 'orca-1\n')
     const before = snapshot(home)
     const runs: [string[], RegExp][] = [
-      [['add', '-h'], /^ {2}docket add <project> <title> \[--model m\].*\n +\(--phase defaults/],
+      [
+        ['add', '-h'],
+        /^ {2}docket add <project> <title> \[--description text\] \[--model m\].*\n +\(--phase defaults/,
+      ],
       [['add', 'orca', 'Two', '--help'], /^ {2}docket add <project>/],
       [['move', 'orca-1', 'done', '-h'], /^ {2}docket move <id> <status> +pending/],
       [
@@ -682,7 +685,7 @@ test(
     out = docket(home, root, ['prime'])
     const launcher = join(home, 'bin', 'docket')
     const lines = out.out.trimEnd().split('\n')
-    assert.ok(lines.length >= 30 && lines.length <= 65, `${lines.length} lines`)
+    assert.ok(lines.length >= 30 && lines.length <= 80, `${lines.length} lines`)
     for (const cmd of [
       'where',
       'init',

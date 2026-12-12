@@ -537,7 +537,14 @@ export type DetailState = {
   board?: string
   /** The find bar, when open: its query. The count is written by the page once the card is drawn. */
   find?: { query: string } | null
+  /** The description is taller than DESC_FOLD_PX: measured by the page once it is drawn. */
+  descLong?: boolean
+  /** A long description shown in full, until the card's detail closes. */
+  descOpen?: boolean
 }
+
+/** The height a long description folds to, in px (ui/app.css, .d-desc-body.is-folded). */
+export const DESC_FOLD_PX = 120
 
 const spinner = '<span class="spinner" aria-hidden="true"></span>'
 
@@ -761,6 +768,10 @@ export function detailHtml(all: readonly Card[], c: Card, s: DetailState): strin
     : ''
   const md = (part: string | number, text: string) =>
     markdownCache.html(`${s.board ?? ''}\n${c.id}\n${part}`, text)
+  const folded = !!s.descLong && !s.descOpen
+  const description = c.description?.trim()
+    ? `<section class="d-section"><h3 class="d-label">Description</h3><div class="d-desc"><div class="d-desc-body md${folded ? ' is-folded' : ''}" id="desc-body">${md('description', c.description)}</div>${s.descLong ? `<button class="link-btn" type="button" data-action="desc-toggle" aria-expanded="${!folded}" aria-controls="desc-body">${folded ? 'Show more' : 'Show less'}</button>` : ''}</div></section>`
+    : ''
   const check = c.check
     ? `<section class="d-section"><h3 class="d-label">Check</h3><div class="d-check md">${md('check', c.check)}</div></section>`
     : ''
@@ -787,7 +798,7 @@ export function detailHtml(all: readonly Card[], c: Card, s: DetailState): strin
       : `<button class="btn outline close-card" type="button" data-action="start-close"${writes}>${ICON.checkCircle}Close card</button>`
   }
 
-  return `<article class="detail" data-id="${esc(c.id)}" aria-label="Card ${esc(c.id)}">${head}${s.find ? findBarHtml(s.find.query, s.mod) : ''}${sendArea}<h1 class="d-title">${esc(c.title)}</h1>${status}<dl class="props">${props}</dl>${verdict}${what}${check}<section class="d-section"><h3 class="d-label">Notes <span class="n">${c.notes.length}</span></h3>${composer}${notes}</section>${closeArea ? `<div class="d-foot">${closeArea}</div>` : ''}</article>`
+  return `<article class="detail" data-id="${esc(c.id)}" aria-label="Card ${esc(c.id)}">${head}${s.find ? findBarHtml(s.find.query, s.mod) : ''}${sendArea}<h1 class="d-title">${esc(c.title)}</h1>${status}<dl class="props">${props}</dl>${verdict}${what}${description}${check}<section class="d-section"><h3 class="d-label">Notes <span class="n">${c.notes.length}</span></h3>${composer}${notes}</section>${closeArea ? `<div class="d-foot">${closeArea}</div>` : ''}</article>`
 }
 
 /** The detail while its card loads: same frame, placeholder lines. */

@@ -625,3 +625,43 @@ test('the find bar is in the detail only while open, labelled, with its query es
   assert.ok(h.includes('aria-label="Next match"') && h.includes('title="Next match (Enter)"'))
   assert.ok(h.includes('aria-label="Close find"'))
 })
+
+test('the description is a section between the props and the check, rendered as Markdown', () => {
+  const c = card('web-1', 'pending', {
+    description: 'Why *it* matters.\n\n- `a`\n- b',
+    check: 'Holds',
+  })
+  const html = detailHtml([c], c, detail)
+  const at = html.indexOf('<h3 class="d-label">Description</h3>')
+  assert.ok(at > html.indexOf('</dl>'))
+  assert.ok(at < html.indexOf('<h3 class="d-label">Check</h3>'))
+  assert.ok(
+    html.includes('<div class="d-desc-body md" id="desc-body"><p>Why <em>it</em> matters.</p>'),
+  )
+  assert.ok(html.includes('<li><code>a</code></li>'))
+  assert.equal(html.includes('desc-toggle'), false)
+  assert.equal(html.includes('is-folded'), false)
+})
+
+test('a card without a description has no section and no heading', () => {
+  for (const description of [undefined, null, '', '  \n']) {
+    const c = card('web-1', 'pending', { description })
+    const html = detailHtml([c], c, detail)
+    assert.equal(html.includes('Description'), false)
+    assert.equal(html.includes('d-desc'), false)
+  }
+})
+
+test('a long description is folded with a Show more button, and Show less once open', () => {
+  const c = card('web-1', 'pending', { description: 'Long text' })
+  const folded = detailHtml([c], c, { ...detail, descLong: true })
+  assert.ok(folded.includes('class="d-desc-body md is-folded" id="desc-body"'))
+  assert.ok(
+    folded.includes(
+      '<button class="link-btn" type="button" data-action="desc-toggle" aria-expanded="false" aria-controls="desc-body">Show more</button>',
+    ),
+  )
+  const open = detailHtml([c], c, { ...detail, descLong: true, descOpen: true })
+  assert.equal(open.includes('is-folded'), false)
+  assert.ok(open.includes('aria-expanded="true" aria-controls="desc-body">Show less</button>'))
+})

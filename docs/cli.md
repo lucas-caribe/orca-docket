@@ -29,6 +29,12 @@ The sidebar finds the board the way the CLI does: the nearest registered folder 
 
 The plugin's worker runs its own copy, found from its location in the plugin folder, never one from the `PATH`. `--board <name>` (or `--board=<name>`) runs a board command on the registered board of that name from any folder: the default view, `list`, `show`, `add`, `move`, `note`, `close`, `set`, `phase`, `edit` and `where`. `init`, `link` and `unlink` act on the current folder and refuse it; `prime` and help ignore it. An unknown board name is refused. So is a word starting with `--board` after the command word; put it after `--` to mean the text.
 
+## Cards
+
+A card's title is a short name: one line, at most 80 characters. `add` and `set <id> title` refuse a longer one or one with a line break and change nothing; a card whose title is already longer still takes every other command. The details go in the optional description, Markdown that may span lines: `docket add app "Sign-in page" --description "..."`, or `docket set app-1 description "..."` (an empty value clears it). The panel shows it in its own section above the check, folded when it is long, and the board search matches it.
+
+`show` prints the description after the title. The second and later lines of a multi-line description, check or note are indented by two spaces. `list --json` and `show --json` carry `description` (null when there is none); `list` is unchanged. A board without descriptions needs no migration.
+
 ## Phases
 
 Phases belong to a project: the board keeps, under `projects`, each project's ordered phases and its current one (`{"web": {"phases": [{"n": 1, "name": "Prototype"}], "current": 1}}`), and a card names its phase by number. A board without the key, or a project without phases, reads as it always has.
