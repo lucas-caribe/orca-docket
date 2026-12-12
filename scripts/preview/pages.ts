@@ -118,6 +118,7 @@ const sending: NonNullable<v.DetailState['sending']> = {
   targets: [...targets],
   choice: 'a1',
   surface: 'chat',
+  canChat: true,
 }
 const newAgent: NonNullable<v.DetailState['sending']> = { ...sending, choice: 'n' }
 
@@ -313,7 +314,7 @@ export function renderPages(cssUrl: string): Page[] {
     at: { left: number; top: number; width: number },
   ) => {
     const groups = v.sendMenuGroups(sending.targets, sending.surface)
-    const footer = v.sendMenuFooter(sending.targets, sending.surface, () => {})
+    const footer = v.sendMenuFooter(sending.targets, sending.surface, () => {}, sending.canChat)
     const active = sending.targets.findIndex((t) => t.key === sending.choice)
     const spec = { label: 'Send to', groups, current: sending.choice }
     const list = menuListHtml('send-target', spec, active)
@@ -464,6 +465,19 @@ export function renderPages(cssUrl: string): Page[] {
       menuOpen(
         sidebar({ detail: d(detailCard, { sending: { ...newAgent, surface: 'terminal' } }) }),
         { ...newAgent, surface: 'terminal' },
+        SIDE,
+      ),
+    ),
+    page(
+      'detail-send-menu-no-chat',
+      360,
+      700,
+      'class="menu-foot"',
+      menuOpen(
+        sidebar({
+          detail: d(detailCard, { sending: { ...newAgent, surface: 'terminal', canChat: false } }),
+        }),
+        { ...newAgent, surface: 'terminal', canChat: false },
         SIDE,
       ),
     ),

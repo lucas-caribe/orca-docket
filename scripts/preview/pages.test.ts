@@ -151,6 +151,12 @@ test('the new-agent states show the surface on the closed field and the Open in 
     assert.ok(pressed(name, 'terminal'), name)
   assert.ok(html('detail-send-menu-chat').includes('Chat, in web'))
   assert.ok(html('detail-send-menu-terminal').includes('Terminal, in web'))
+  // With no Orca command line, Chat is disabled and Terminal is the pick.
+  assert.match(
+    html('detail-send-menu-no-chat'),
+    /data-foot="chat" aria-pressed="false"[^>]* disabled>/,
+  )
+  assert.ok(html('detail-send-menu-no-chat').includes('data-foot="terminal" aria-pressed="true"'))
   assert.ok(html('detail-send-menu-session').includes('Sessions'))
   assert.ok(html('detail-send-menu-session').includes('>New<'))
   for (const name of ['detail-send-new-chat', 'tab-detail-send-new-chat'])

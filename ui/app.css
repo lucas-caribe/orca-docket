@@ -2037,7 +2037,12 @@ button.dep:hover {
   height: 12px;
 }
 
-.menu-seg-opt:hover:not([aria-pressed='true']) {
+.menu-seg-opt:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.menu-seg-opt:hover:not([aria-pressed='true']):not(:disabled) {
   background: var(--hover);
   color: var(--fg);
 }

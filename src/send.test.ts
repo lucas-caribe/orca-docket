@@ -173,6 +173,9 @@ if (a[0] === 'agent' && a[1] === 'list') {
   if (mode === 'launch-terminal') return out({ outcome: { kind: 'terminal', handle: 'term_1' }, receipt: { detail: 'Chat is not available for Claude on this host' }, prompt: { delivery: 'submit', outcome: 'not-delivered' }, warning: 'The prompt was not typed.', operationId: 'op-1' })
   if (mode === 'launch-unconfirmed') return out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, receipt: { detail: 'Started as a chat' }, prompt: { delivery: 'submit', outcome: 'unconfirmed' }, operationId: 'op-1' })
   if (mode === 'launch-warn') return out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, prompt: { delivery: 'submit', outcome: 'journaled' }, warning: 'Setup scripts are still running.' })
+  if (mode === 'launch-crash') process.exit(3)
+  if (mode === 'launch-signal') process.kill(process.pid, 'SIGKILL')
+  if (mode === 'launch-surface-bare') failWith('agent_launch_surface_unavailable', 'agent_launch_surface_unavailable')
   if (mode === 'launch-noprompt') return out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, receipt: { detail: 'Started as a chat' } })
   if (mode === 'launch-env') fs.writeFileSync(${JSON.stringify(ORCA_ENV)}, JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('ORCA_')))))
   out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, receipt: { detail: 'Started as a chat' }, prompt: { delivery: 'submit', outcome: 'journaled', messageId: 'm-1' }, operationId: 'op-1' })
@@ -1037,7 +1040,7 @@ test('a launch Orca refused with an error code is a plain failure; an answer the
   const w = await worker(h)
   try {
     const mayHave =
-      /did not answer in time: the card may have been sent\. Look there before sending it again\./
+      /^Error: Orca could not tell whether New Claude agent in .* started: the card may have been sent\. Look there before sending it again\.$/
     for (const [mode, why] of [
       ['fail-launch', /orca agent launch failed: Orca cannot open Claude as a chat there/],
       // Exit 0, but the answer says nothing sure: the agent may be running.
@@ -1045,6 +1048,9 @@ test('a launch Orca refused with an error code is a plain failure; an answer the
       ['launch-text', mayHave],
       ['launch-empty', mayHave],
       ['launch-unknown', mayHave],
+      // The process ended by an exit code or a signal with no readable error.
+      ['launch-crash', mayHave],
+      ['launch-signal', mayHave],
     ] as const) {
       orcaWorld([], mode)
       await assert.rejects(() => send(w, NEW, { surface: 'chat' }), why)
@@ -1231,7 +1237,7 @@ test('a launch Orca could not settle says the card may have been sent, and is ne
       orcaWorld([], mode)
       await assert.rejects(
         () => send(w, NEW, { surface: 'chat' }),
-        /did not answer in time: the card may have been sent\. Look there before sending it again\./,
+        /Orca could not tell whether New Claude agent in .* started: the card may have been sent\. Look there before sending it again\./,
       )
       // One launch, no second try on its own.
       assert.equal(launches().length, 1)
@@ -1250,12 +1256,22 @@ test('a launch Orca could not settle says the card may have been sent, and is ne
 })
 
 test('a chat Orca refuses up front says to pick Terminal, and nothing was sent', async () => {
+  const before = main.SEND_COOLDOWN.ms
+  main.SEND_COOLDOWN.ms = 0
   orcaWorld([], 'launch-surface')
   const w = await worker(hostAt())
   await assert.rejects(
     () => send(w, NEW, { surface: 'chat' }),
+    /^Error: Orca cannot open Claude as a chat here: Claude cannot open as a chat here\. Nothing was sent: pick Terminal under Open in\.$/,
+  )
+  // Without a reason of its own (only the code again) the message names none.
+  await new Promise((r) => setTimeout(r, 0))
+  orcaWorld([], 'launch-surface-bare')
+  await assert.rejects(
+    () => send(w, NEW, { surface: 'chat' }),
     /^Error: Orca cannot open Claude as a chat here\. Nothing was sent: pick Terminal under Open in\.$/,
   )
+  main.SEND_COOLDOWN.ms = before
   orcaWorld()
   await w.deactivate()
 })
@@ -1318,4 +1334,45 @@ test('a rejecting storage read gives a preview that defaults to chat', async () 
   assert.equal(out.surface, 'chat')
   assert.ok(out.prompt.startsWith('Board card web-96'))
   await w.deactivate()
+})
+
+test('a spawn error is a plain failure: the CLI never ran, so nothing was sent', async () => {
+  const gone = {
+    ...main,
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.default(orca, CLI, STORE, join(STUBS, 'no-such-orca')),
+  }
+  const w = await worker(hostAt(), gone)
+  await assert.rejects(
+    () => send(w, NEW, { surface: 'chat' }),
+    (e: unknown) =>
+      /orca agent launch failed/.test(String(e)) && !/may have been sent/.test(String(e)),
+  )
+  await w.deactivate()
+})
+
+test("without Orca's command line the preview says no chat can start, and a chat send is refused", async () => {
+  const h = hostAt()
+  const w = await worker(h, noOrca)
+  const out: any = await w.request('docket.sendPreview', { id: 'web-96', board: FILE })
+  assert.equal(out.canChat, false)
+  assert.equal(out.surface, 'chat')
+  // Nothing is saved by the preview: the stored pick stays as it was.
+  assert.equal(h.data().storage[main.SURFACE_KEY], undefined)
+  await assert.rejects(
+    () => send(w, NEW, { surface: 'chat' }),
+    /^Error: Orca's command-line tool was not found, so a chat cannot start here\. Nothing was sent: pick Terminal under Open in\.$/,
+  )
+  assert.deepEqual(h.callsOf('agent.launch'), [])
+  // A terminal start does not need it.
+  const ok: any = await send(w, NEW, { surface: 'terminal' })
+  assert.equal(ok.terminalId, 't-new')
+  await w.deactivate()
+  orcaWorld()
+  const w2 = await worker(hostAt())
+  assert.equal(
+    ((await w2.request('docket.sendPreview', { id: 'web-96', board: FILE })) as any).canChat,
+    true,
+  )
+  await w2.deactivate()
 })

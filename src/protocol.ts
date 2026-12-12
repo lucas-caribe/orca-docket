@@ -166,10 +166,11 @@ declare module 'orca' {
     /** Opens the board in a tab on the placeholder in the focused workspace's own folder, creating the board first when none exists (the panel's open-tab button). */
     'docket.openTab': { input: undefined; output: { opened: true; workspaceId: string } }
     /** Send to agent, before sending: the prompt the worker builds from card `id` of `board` (a board it
-     * resolved), and the targets in the focused workspace as Orca lists them now. */
+     * resolved), and the targets in the focused workspace as Orca lists them now. `surface` is the
+     * remembered pick; `canChat` is false when Orca's command-line tool was not found, so no chat can start. */
     'docket.sendPreview': {
       input: { id: string; board: string }
-      output: { prompt: string; targets: SendTarget[]; surface: Surface }
+      output: { prompt: string; targets: SendTarget[]; surface: Surface; canChat: boolean }
     }
     /** Remembers what a new agent starts as, for the next preview; anything but a surface is refused. */
     'docket.setSurface': { input: { surface: Surface }; output: { surface: Surface } }

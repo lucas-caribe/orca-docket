@@ -223,7 +223,7 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
       groups: sendMenuGroups(s.targets, s.surface),
       current: s.choice,
       pick: (value) => store.pickTarget(value),
-      footer: sendMenuFooter(s.targets, s.surface, (v) => store.pickSurface(v)),
+      footer: sendMenuFooter(s.targets, s.surface, (v) => store.pickSurface(v), s.canChat),
     }
   })
   /** The phases on show: the roadmap's, or those of the docket project in view (see phasesInView). */

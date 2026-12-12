@@ -583,6 +583,7 @@ export function sendMenuFooter(
   targets: readonly SendTarget[],
   surface: Surface,
   set: (s: Surface) => void,
+  canChat = true,
 ): MenuFooter | undefined {
   const fresh = targets.find((t) => t.kind === 'new')
   if (!fresh) return undefined
@@ -595,7 +596,10 @@ export function sendMenuFooter(
         value: 'chat',
         label: 'Chat',
         icon: ICON.chat,
-        title: 'Chat: start the agent as a chat in Orca',
+        title: canChat
+          ? 'Chat: start the agent as a chat in Orca'
+          : "Orca's command-line tool was not found here, so a chat cannot start",
+        disabled: !canChat,
       },
       {
         value: 'terminal',

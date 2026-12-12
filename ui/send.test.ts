@@ -3,9 +3,10 @@
 import { assert, test } from 'orca/testing'
 import type { Card } from './model'
 import type { SendTarget, Started, Surface } from '../src/protocol'
-import { choiceOf, createStore, type Api } from './store'
+import { choiceOf, createStore, SEND_TIMEOUT_MS, type Api } from './store'
+import { CLI_TIMEOUT_MS, ORCA_TIMEOUTS } from '../src/worker'
 import { detailHtml, esc, sendMenuFooter, sendMenuGroups, type DetailState } from './view'
-import { menuListHtml } from './menu'
+import { menuFooterHtml, menuListHtml } from './menu'
 
 const card = (id: string, extra: Partial<Card> = {}): Card => ({
   id,
@@ -174,6 +175,7 @@ test('the detail header offers Send to agent, on a docket board and an open card
       targets: [],
       choice: '',
       surface: 'chat',
+      canChat: true,
     },
   })
   assert.match(open, /data-action="cancel-send" aria-expanded="true" aria-controls="send-box"/)
@@ -195,6 +197,7 @@ test('the preview shows the target with its workspace, every target grouped by w
       targets: [IDLE, NEW],
       choice: 'new:w1',
       surface: 'chat',
+      canChat: true,
     },
   })
   assert.match(
@@ -245,6 +248,7 @@ test('Send waits for the preview and for a target, and shows the spinner while i
     targets: [NEW],
     choice: 'new:w1',
     surface: 'chat' as const,
+    canChat: true,
   }
   assert.match(
     detailHtml([c], c, { ...ds, sending: { ...base, loading: true, targets: [], choice: '' } }),
@@ -417,6 +421,7 @@ const newSending = (extra: Partial<NonNullable<DetailState['sending']>> = {}) =>
   targets: [IDLE, NEW],
   choice: 'new:w1',
   surface: 'chat' as const,
+  canChat: true,
   ...extra,
 })
 
@@ -640,4 +645,76 @@ test('a preview reloaded after a refusal keeps the surface on screen; a fresh pr
   stored = 'terminal'
   await store.startSend()
   assert.equal(store.state.sending!.surface, 'terminal')
+})
+
+test("the page waits longer for docket.send than the worker's longest path, and within Orca's 120 s cap", () => {
+  // The card read, the target recheck (chat list) and the chat launch, in the worker.
+  const path = CLI_TIMEOUT_MS + ORCA_TIMEOUTS.listMs + ORCA_TIMEOUTS.launchMs
+  assert.ok(SEND_TIMEOUT_MS > path, `${SEND_TIMEOUT_MS} must exceed ${path}`)
+  assert.ok(SEND_TIMEOUT_MS <= 120_000)
+})
+
+test('docket.send is asked with that timeout, and a page timeout says the card may have been sent', async () => {
+  const log: [string, unknown, unknown][] = []
+  const base = worker([])
+  let lose = true
+  const store = createStore({
+    request: async (name, input, options) => {
+      if (name === 'docket.send') {
+        log.push([name, input, options])
+        if (lose) throw Object.assign(new Error('Request timed out'), { code: 'timeout' })
+      }
+      return base.request(name, input)
+    },
+  })
+  await store.load()
+  await store.open('web-1')
+  await store.startSend()
+  assert.equal(await store.send(), false)
+  assert.deepEqual(log[0][2], { timeoutMs: SEND_TIMEOUT_MS })
+  assert.match(
+    store.state.error,
+    /the card may have been sent\. Look at the target before sending it again\./,
+  )
+  assert.ok(!/timed out/i.test(store.state.error))
+  // Another failure keeps its own message.
+  lose = false
+  assert.equal(await store.send(), true)
+})
+
+test('without a chat available the preview uses Terminal unsaved, and Chat cannot be picked', async () => {
+  const log: [string, unknown][] = []
+  const base = worker(log)
+  const store = createStore({
+    request: async (name, input) =>
+      name === 'docket.sendPreview'
+        ? { ...(await base.request(name, input)), surface: 'chat', canChat: false }
+        : base.request(name, input),
+  })
+  await store.load()
+  await store.open('web-1')
+  await store.startSend()
+  assert.equal(store.state.sending!.canChat, false)
+  assert.equal(store.state.sending!.surface, 'terminal')
+  store.pickSurface('chat')
+  assert.equal(store.state.sending!.surface, 'terminal')
+  assert.equal(
+    log.some(([n]) => n === 'docket.setSurface'),
+    false,
+  )
+  store.pickTarget('new:w1')
+  assert.equal(await store.send(), true)
+  assert.equal((log.find(([n]) => n === 'docket.send')![1] as any).surface, 'terminal')
+})
+
+test('the footer disables Chat, with the reason, when no chat can start', () => {
+  const f = sendMenuFooter([IDLE, NEW], 'terminal', () => {}, false)!
+  assert.equal(f.options[0].disabled, true)
+  assert.equal(
+    f.options[0].title,
+    "Orca's command-line tool was not found here, so a chat cannot start",
+  )
+  assert.equal(f.options[1].disabled, undefined)
+  assert.equal(menuFooterHtml(f).match(/<button[^>]* disabled>/g)?.length, 1)
+  assert.equal(sendMenuFooter([IDLE, NEW], 'chat', () => {})!.options[0].disabled, false)
 })

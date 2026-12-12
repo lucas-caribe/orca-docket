@@ -20,7 +20,7 @@ export type MenuGroup = { label?: string; items: MenuItem[] }
  * Right step through the options. `icon` is trusted markup. */
 export type MenuFooter = {
   label: string
-  options: { value: string; label: string; icon?: string; title?: string }[]
+  options: { value: string; label: string; icon?: string; title?: string; disabled?: boolean }[]
   value: string
   set(value: string): void
   forItem?: string
@@ -92,7 +92,7 @@ export function menuKey(
  * tab order and keep focus on the list: the keyboard reaches them with Left and Right on `forItem`. */
 export function menuFooterHtml(f: MenuFooter): string {
   const opt = (o: MenuFooter['options'][number]) =>
-    `<button class="menu-seg-opt" type="button" tabindex="-1" data-foot="${esc(o.value)}" aria-pressed="${o.value === f.value}"${o.title ? ` title="${esc(o.title)}"` : ''}>${o.icon ?? ''}${esc(o.label)}</button>`
+    `<button class="menu-seg-opt" type="button" tabindex="-1" data-foot="${esc(o.value)}" aria-pressed="${o.value === f.value}"${o.title ? ` title="${esc(o.title)}"` : ''}${o.disabled ? ' disabled' : ''}>${o.icon ?? ''}${esc(o.label)}</button>`
   return `<div class="menu-foot" role="group" aria-label="${esc(f.label)}"><span class="menu-foot-label" aria-hidden="true">${esc(f.label)}</span><div class="menu-seg">${f.options.map(opt).join('')}</div></div>`
 }
 
@@ -100,7 +100,7 @@ export function menuFooterHtml(f: MenuFooter): string {
  * announce (null for an unknown value). The menu stays open and no list item is picked. */
 export function chooseFooter(f: MenuFooter, value: string): string | null {
   const o = f.options.find((x) => x.value === value)
-  if (!o) return null
+  if (!o || o.disabled) return null
   f.set(value)
   return f.said?.(value) ?? `${f.label} ${o.label}`
 }
@@ -116,7 +116,8 @@ export function footerKey(
   if (key !== 'ArrowLeft' && key !== 'ArrowRight') return null
   const at = f.options.findIndex((o) => o.value === f.value)
   const to = Math.max(0, Math.min(f.options.length - 1, at + (key === 'ArrowRight' ? 1 : -1)))
-  return f.options[to]?.value ?? null
+  // A disabled option cannot be reached: the key stays on the current one.
+  return f.options[to]?.disabled ? f.value : (f.options[to]?.value ?? null)
 }
 
 /** The open list: a listbox whose active option is named by aria-activedescendant (focus stays on

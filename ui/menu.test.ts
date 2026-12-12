@@ -213,3 +213,18 @@ test('choosing a footer option sets it once, says what it means, and picks no li
   assert.equal(chooseFooter(f, 'bogus'), null)
   assert.deepEqual(set, ['terminal', 'chat'])
 })
+
+test('a disabled footer option cannot be chosen or reached with the arrow keys', () => {
+  const set: string[] = []
+  const f: MenuFooter = {
+    ...footer('terminal', (v) => set.push(v)),
+    options: [
+      { value: 'chat', label: 'Chat', disabled: true },
+      { value: 'terminal', label: 'Terminal' },
+    ],
+  }
+  assert.equal(chooseFooter(f, 'chat'), null)
+  assert.deepEqual(set, [])
+  assert.equal(footerKey(f, 'n', 'ArrowLeft'), 'terminal')
+  assert.match(menuFooterHtml(f), /data-foot="chat" aria-pressed="false" disabled>/)
+})

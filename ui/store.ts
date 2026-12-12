@@ -17,8 +17,17 @@ import type {
 
 /** The worker bridge, `orca.plugin.request` on a page. The replies are the worker's JSON, read by
  * their callers as the types they expect. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type Api = { request(name: string, input?: unknown): Promise<any> }
+export type Api = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  request(name: string, input?: unknown, options?: { timeoutMs?: number }): Promise<any>
+}
+
+/** How long the page waits for `docket.send` (Orca allows at most 120 s; its default is 30 s). It
+ * must exceed the worker's longest path: the CLI read of the card (CLI_TIMEOUT_MS, 45 s), the target
+ * recheck (the chat list, ORCA_TIMEOUTS.listMs 15 s, and agents.list) and the chat launch
+ * (ORCA_TIMEOUTS.launchMs, 45 s). That is 105 s plus the host call, so the cap is used. A page that
+ * gave up sooner would show a timeout while the worker went on, and a resend would start a second agent. */
+export const SEND_TIMEOUT_MS = 120_000
 
 export type WriteKind = 'move' | 'note' | 'close'
 
@@ -76,6 +85,8 @@ export type Sending = {
   targets: SendTarget[]
   choice: string
   surface: Surface
+  /** False when Orca's command-line tool was not found: a chat cannot start, so Terminal is used. */
+  canChat: boolean
 }
 /** The last card sent from this detail, and where it went. */
 export type Sent = {
@@ -485,6 +496,7 @@ export function createStore(
         targets: [],
         choice: '',
         surface: 'chat',
+        canChat: true,
       }
       state.sending = sending
       emit()
@@ -494,7 +506,9 @@ export function createStore(
         sending.prompt = String(answer.prompt ?? '')
         sending.targets = answer.targets ?? []
         sending.choice = sending.targets[0]?.key ?? ''
-        sending.surface = answer.surface === 'terminal' ? 'terminal' : 'chat'
+        // Without Orca's command line a chat cannot start: the preview uses Terminal, unsaved.
+        sending.canChat = answer.canChat !== false
+        sending.surface = !sending.canChat || answer.surface === 'terminal' ? 'terminal' : 'chat'
       } catch (e) {
         if (state.sending !== sending) return
         state.sending = null
@@ -515,6 +529,7 @@ export function createStore(
     pickSurface(surface: Surface): void {
       const s = state.sending
       if (!s || s.pending || (surface !== 'chat' && surface !== 'terminal')) return
+      if (surface === 'chat' && !s.canChat) return
       s.surface = surface
       emit()
       api.request('docket.setSurface', { surface }).catch(() => {})
@@ -542,13 +557,17 @@ export function createStore(
       state.error = ''
       emit()
       try {
-        const answer = await api.request('docket.send', {
-          id: s.id,
-          board,
-          target: choiceOf(target),
-          prompt: s.prompt,
-          ...(target.kind === 'new' ? { surface: s.surface } : {}),
-        })
+        const answer = await api.request(
+          'docket.send',
+          {
+            id: s.id,
+            board,
+            target: choiceOf(target),
+            prompt: s.prompt,
+            ...(target.kind === 'new' ? { surface: s.surface } : {}),
+          },
+          { timeoutMs: SEND_TIMEOUT_MS },
+        )
         if (state.sending === s) {
           state.sending = null
           state.sent = {
@@ -561,7 +580,13 @@ export function createStore(
         return true
       } catch (e) {
         // Only the detail that sent shows its error; one opened since has its own.
-        if (state.sending === s) state.error = message(e)
+        // The page gave up waiting, but the worker may have gone on: never Orca's bare timeout text.
+        const lost =
+          (e as { code?: unknown } | null)?.code === 'timeout' || /timed? ?out/i.test(message(e))
+        const said = lost
+          ? 'Orca did not hear back in time: the card may have been sent. Look at the target before sending it again.'
+          : message(e)
+        if (state.sending === s) state.error = said
         // The worker refused or failed: show the targets as Orca lists them now, and the prompt as
         // the card reads now, for the person to pick again.
         try {
