@@ -885,3 +885,31 @@ test('polls while a stale retry is in flight start no second read', async () => 
   await store.changed(2)
   assert.equal(shows, 3)
 })
+
+test('a failed open read is retried by the next poll on an unchanged board, and a success clears the mark', async () => {
+  let shows = 0
+  let failing = true
+  const api: Api = {
+    request: async (name) => {
+      if (name === 'docket.list')
+        return { updated: 'u', mtime: 1, cards: [card('web-1', 'review')], board: B }
+      if (name === 'docket.show') {
+        shows++
+        if (failing) throw new Error('busy')
+        return { card: card('web-1', 'review', { description: 'full' }) }
+      }
+      throw new Error(name)
+    },
+  }
+  const store = createStore(api)
+  await store.load()
+  await store.open('web-1')
+  assert.equal(store.state.error, 'busy')
+  assert.equal(shows, 1)
+  failing = false
+  await store.changed(1)
+  assert.equal(shows, 2)
+  assert.equal(store.state.detail?.description, 'full')
+  await store.changed(1)
+  assert.equal(shows, 2)
+})

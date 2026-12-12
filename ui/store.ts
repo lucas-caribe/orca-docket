@@ -308,8 +308,10 @@ export function createStore(
     // A slow answer for a card the person has since left, or from a board no longer shown, is dropped.
     const r = await readCard(id, state.board?.file)
     if (!r) return
-    if (r.error) state.error = message(r.error)
-    else if (r.card) {
+    if (r.error) {
+      state.error = message(r.error)
+      staleId = id
+    } else if (r.card) {
       state.detail = r.card
       staleId = null
     }
