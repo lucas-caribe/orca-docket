@@ -718,3 +718,47 @@ test('the footer disables Chat, with the reason, when no chat can start', () => 
   assert.equal(menuFooterHtml(f).match(/<button[^>]* disabled>/g)?.length, 1)
   assert.equal(sendMenuFooter([IDLE, NEW], 'chat', () => {})!.options[0].disabled, false)
 })
+
+test('a preview refreshed after a refusal follows chat availability and keeps the surface on screen', async () => {
+  // Each refresh answers what Orca says then; the stored surface is always the other one.
+  const answers = [
+    { canChat: false, surface: 'terminal' },
+    { canChat: true, surface: 'chat' },
+  ]
+  for (const [onScreen, fresh, expected, canChat] of [
+    // Chat on screen, then no chat available: Terminal, unsaved.
+    ['chat', answers[0], 'terminal', false],
+    // Chat on screen and still available: stays Chat, though the stored pick says Terminal.
+    ['chat', { canChat: true, surface: 'terminal' }, 'chat', true],
+    // Terminal on screen, chat available again: stays Terminal, though the stored pick says Chat.
+    ['terminal', answers[1], 'terminal', true],
+  ] as const) {
+    const log: [string, unknown][] = []
+    const base = worker(log)
+    let previews = 0
+    const store = createStore({
+      request: async (name, input) => {
+        if (name === 'docket.sendPreview')
+          return {
+            ...(await base.request(name, input)),
+            ...(previews++ === 0 ? { canChat: true, surface: onScreen } : fresh),
+          }
+        if (name === 'docket.send') throw new Error('That target is gone. Nothing was sent')
+        return base.request(name, input)
+      },
+    })
+    await store.load()
+    await store.open('web-1')
+    await store.startSend()
+    store.pickTarget('new:w1')
+    store.pickSurface(onScreen)
+    assert.equal(await store.send(), false)
+    assert.equal(store.state.sending!.canChat, canChat)
+    assert.equal(store.state.sending!.surface, expected)
+    // Only the person's own pick was saved; the refresh saved nothing.
+    assert.deepEqual(
+      log.filter(([n]) => n === 'docket.setSurface'),
+      [['docket.setSurface', { surface: onScreen }]],
+    )
+  }
+})

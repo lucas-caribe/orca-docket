@@ -595,6 +595,10 @@ export function createStore(
             s.prompt = String(fresh.prompt ?? '')
             s.targets = fresh.targets ?? []
             if (!s.targets.some((t) => t.key === s.choice)) s.choice = s.targets[0]?.key ?? ''
+            // Availability follows Orca now. Without a chat the screen shows Terminal (unsaved);
+            // otherwise the pick on screen stays, never the stored one.
+            s.canChat = fresh.canChat !== false
+            if (!s.canChat && s.surface === 'chat') s.surface = 'terminal'
           }
         } catch {}
         return false

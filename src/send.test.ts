@@ -177,7 +177,7 @@ if (a[0] === 'agent' && a[1] === 'list') {
   if (mode === 'launch-signal') process.kill(process.pid, 'SIGKILL')
   if (mode === 'launch-surface-bare') failWith('agent_launch_surface_unavailable', 'agent_launch_surface_unavailable')
   if (mode === 'launch-noprompt') return out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, receipt: { detail: 'Started as a chat' } })
-  if (mode === 'launch-env') fs.writeFileSync(${JSON.stringify(ORCA_ENV)}, JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('ORCA_')))))
+  if (mode === 'launch-env') fs.writeFileSync(${JSON.stringify(ORCA_ENV)}, JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ORCA_|ANTIGRAVITY_|HERMES_SESSION_|UNRELATED_)/.test(k)))))
   out({ outcome: { kind: 'structured', handle: 'chat_1', sessionId: 's-1' }, receipt: { detail: 'Started as a chat' }, prompt: { delivery: 'submit', outcome: 'journaled', messageId: 'm-1' }, operationId: 'op-1' })
 } else fail('unexpected command')
 `,
@@ -1300,8 +1300,9 @@ test("Orca's CLI runs with only the profile variable of the ORCA_* and ANTIGRAVI
   try {
     await send(w, NEW, { surface: 'chat' })
     const seen = JSON.parse(readFileSync(ORCA_ENV, 'utf8'))
-    // The stand-in writes every ORCA_* variable it received: only the profile path is there.
-    assert.deepEqual(seen, { ORCA_USER_DATA_PATH: '/profile/orca' })
+    // The stand-in writes every ORCA_*, ANTIGRAVITY_*, HERMES_SESSION_* and UNRELATED_* variable it
+    // received: of the first three only the profile path arrives, and the unrelated one does too.
+    assert.deepEqual(seen, { ORCA_USER_DATA_PATH: '/profile/orca', UNRELATED_SETTING: 'kept' })
   } finally {
     for (const [n, v] of saved) {
       if (v === undefined) delete process.env[n]
