@@ -153,13 +153,7 @@ export function createStore(
   const inFlight = new Set<string>()
   const sendKey = (board: string, id: string) => `${board}\n${id}`
 
-  /** The open card whose last full read failed: the next poll reads it again, moved board or not. */
-  let staleId: string | null = null
-
   const resetDetail = () => {
-    staleId = null
-    reads++
-    reading = false
     state.openId = null
     state.detail = null
     state.closing = false
@@ -241,45 +235,16 @@ export function createStore(
     state.mtime = 0
   }
 
-  /** Every full read of the open card (`docket.show`) has a number, and a new one supersedes the
-   * older ones: closing the detail does too. `reading`: the latest read has not answered yet. */
-  let reads = 0
-  let reading = false
-
-  /** One full read of card `id` on `board`: its card or its error, or null when the answer no
-   * longer applies (a newer read began, the card closed or changed, or the board did). */
-  async function readCard(
-    id: string,
-    board: string | undefined,
-  ): Promise<{ card?: Card; error?: unknown } | null> {
-    const mine = ++reads
-    reading = true
-    let out: { card?: Card; error?: unknown }
-    try {
-      const answer = await api.request('docket.show', board ? { id, board } : { id })
-      out = { card: answer?.card as Card | undefined }
-    } catch (error) {
-      out = { error }
-    }
-    if (mine !== reads) return null
-    reading = false
-    return state.openId === id && state.board?.file === board ? out : null
-  }
-
-  /** The open card again, in full, after a reload; a failure keeps what shows and marks it stale. */
+  /** The open card again, in full (`docket.show`), after a reload; a failure keeps what shows. */
   async function refresh(id: string): Promise<void> {
     const board = state.board?.file
     if (!board) return
-    const r = await readCard(id, board)
-    if (!r) return
-    if (r.error) {
-      staleId = id
-      return
-    }
-    if (!r.card) return
-    staleId = null
-    state.detail = r.card
-    emit()
+    try {
+      const card = (await api.request('docket.show', { id, board }))?.card as Card | undefined
+      if (!card || state.openId !== id || state.board?.file !== board) return
+      state.detail = card
+      emit()
+    } catch {}
   }
 
   /** Runs a read and shows its error; a failed read leaves what is on screen. */
@@ -301,19 +266,19 @@ export function createStore(
       state.sending = null
       state.sent = null
     }
-    if (staleId !== id) staleId = null
     state.openId = id
     state.detail = (state.cards && byId(state.cards, id)) ?? null
     emit()
+    const board = state.board?.file
     // A slow answer for a card the person has since left, or from a board no longer shown, is dropped.
-    const r = await readCard(id, state.board?.file)
-    if (!r) return
-    if (r.error) {
-      state.error = message(r.error)
-      staleId = id
-    } else if (r.card) {
-      state.detail = r.card
-      staleId = null
+    const stale = () => state.openId !== id || state.board?.file !== board
+    try {
+      const card = (await api.request('docket.show', board ? { id, board } : { id })).card as Card
+      if (stale()) return
+      state.detail = card
+    } catch (e) {
+      if (stale()) return
+      state.error = message(e)
     }
     emit()
   }
@@ -437,8 +402,7 @@ export function createStore(
         return Promise.resolve()
       const moved =
         mtime !== state.mtime || (board !== undefined && board !== (state.board?.file ?? null))
-      if (moved) return guard(() => load({ quiet: true }))
-      return staleId && staleId === state.openId && !reading ? refresh(staleId) : Promise.resolve()
+      return moved ? guard(() => load({ quiet: true })) : Promise.resolve()
     },
     /** Whether agents know about the boards, from the worker. */
     async loadAgents(): Promise<void> {
