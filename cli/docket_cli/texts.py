@@ -21,12 +21,12 @@ append, never replace.
   docket                                 cards in flight and next up, by project
   docket list [-p project] [-s status] [-a] every card (-a includes done and archived)
   docket show <id>                       one card with its notes
-  docket add <project> <title> [--model m] [--ref r] [--repo r] [--deps a,b] [--check text] [--parent id] [--phase p]
+  docket add <project> <title> [--description text] [--model m] [--ref r] [--repo r] [--deps a,b] [--check text] [--parent id] [--phase p]
                                          (--phase defaults to the project's current phase)
   docket move <id> <status>              pending | progress | review | blocked | archived | done
   docket note <id> <text>                append a dated note
   docket close <id> [<verdict>]          append the verdict, if any, and move to done
-  docket set <id> <field> <value>        title, model, ref, repo, deps, check, parent, project, phase
+  docket set <id> <field> <value>        title, description, model, ref, repo, deps, check, parent, project, phase
                                          (an empty value clears the field)
   docket phase <project>                 the project's phases in order, with each one's state
   docket phase <project> add <name>      append a phase; it takes the next number
@@ -50,8 +50,9 @@ append, never replace.
 PRIME = """Orca Docket: how to keep the user's task board
 
 What it is: the user's task board, which they watch in Orca (the Orca Docket panel in the right
-sidebar, and its tab). Each card has an id (web-12: project web, card 12), a title, a status and
-dated notes. Change it only through the commands below, never by editing its files.
+sidebar, and its tab). Each card has an id (web-12: project web, card 12), a short title, a
+description, a check, a status and dated notes. Change it only through the commands below, never
+by editing its files.
 
 Which board: the one registered for the nearest folder at or above the current directory.
   {L} where                  the registered folder, the board's name and its file
@@ -84,6 +85,20 @@ whether to set them up as phases; never create them unasked.
   {L} phase <project> current <p>        the phase the project is in now (its number or name)
   {L} add <project> "<title>" --phase <p>   a card in phase p (without it: the current phase)
 
+Writing a card (the panel renders Markdown in the description, the check and notes):
+- Title: the work's name in a few words, like a commit subject, at most 60 characters
+  ("Stale PR label on build alerts"). No causes, paths, fixes, asides in parentheses or
+  step codes like [A7]: order goes in --deps, grouping in --parent or phases, the rest in
+  the description. add refuses titles over 60.
+- Description: what the work is and why, for whoever picks the card up: context, cause,
+  files, plan. Short paragraphs, a list for several points, `code` for commands, paths and ids.
+- Check: how to tell it is done: one sentence, or a short list of testable conditions.
+- Notes: the result first, in one sentence; a short list for several points. A few lines,
+  not a report. A quoted argument can span lines:
+    {L} note web-12 "Login fixed: the session cookie lacked SameSite.
+    - added the flag to the cookie settings
+    - the login tests pass"
+
 Working a card:
 1. {L} move <id> progress when you start it.
 2. {L} note <id> "<what you did or found>" as you go; each note is dated. Note results, not plans.
@@ -95,12 +110,12 @@ and leave other people's and agents' cards alone.
 Commands:
   {L}                                    cards in flight and next up
   {L} list [-p <project>] [-a]           every card (-a: done and archived too)
-  {L} show <id>                          one card with its notes
-  {L} add <project> "<title>" [--check "<how to tell it is done>"] [--deps <id>,<id>]
+  {L} show <id>                          one card: its description, check and notes
+  {L} add <project> "<title>" [--description "<what and why>"] [--check "<how to tell it is done>"] [--deps <id>,<id>]
   {L} move <id> <status>                 pending, progress, review, blocked, archived or done
   {L} note <id> "<text>"                 append a dated note
   {L} close <id> "<verdict>"             append the verdict and move the card to done
-  {L} set <id> <field> <value>           title, check, deps, repo, parent, project, phase
+  {L} set <id> <field> <value>           title, description, check, deps, repo, parent, project, phase
   {L} init                               register the current folder with a new board
 -h after any command prints its usage and changes nothing; {L} -h lists every command."""
 

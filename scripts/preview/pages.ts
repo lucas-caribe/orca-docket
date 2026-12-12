@@ -66,6 +66,14 @@ const detailCard = card('web-4', 'pending', {
     { at: '2026-12-09 16:02', text: 'Picked up from the plan.' },
   ],
 })
+const descTitle = 'Stale PR label on build alerts'
+const descShort =
+  'Build alerts for `master` say *PR: Release master to production* because the PR lookup takes the first PR for the branch, merged or not.\n\n- Lookup: `getPrForBranch` queries by source branch with no state filter\n- Fix: add `state = OPEN`, or skip the lookup when `CHANGE_ID` is unset\n- Then `master` falls back to *Branch: master*'
+const descLong =
+  'Build alerts for `master` say *PR: Release master to production* because the PR lookup takes the first PR for the branch, merged or not. Anyone reading the alert thinks a release is still waiting, so the channel keeps asking who forgot to ship it.\n\nThe lookup lives in the shared build library and is called from the alert step on every build, including builds that have no pull request at all (branch builds on `master`, nightly runs).\n\n- Lookup: `getPrForBranch` queries by source branch with no state filter\n- Fix: add `state = OPEN`, or skip the lookup when `CHANGE_ID` is unset\n- Then `master` falls back to *Branch: master*\n- Keep the alert text for real pull requests as it is\n\nThe query after the fix:\n\n```\nGET /pullrequests?q=source.branch.name="master"&state=OPEN\n```'
+const descCard: Card = { ...detailCard, title: descTitle, description: descShort }
+const descLongCard: Card = { ...detailCard, title: descTitle, description: descLong }
+const noDescCard: Card = { ...detailCard, title: descTitle }
 const all = [...cards.filter((c) => c.id !== 'web-4'), detailCard]
 const findCard: Card = {
   ...detailCard,
@@ -151,7 +159,7 @@ type Focus = {
 
 /** The one script every page carries: it reads the body's data attributes, so no page-specific
  * text ever reaches script code. */
-const FOCUS_SCRIPT = `<script>addEventListener('load',()=>{const d=document.body.dataset;if(d.find!==undefined){const q=d.find.toLowerCase(),r=[];for(const p of document.querySelectorAll('.d-title,.d-check,.note-text')){const w=document.createTreeWalker(p,NodeFilter.SHOW_TEXT),gs=new Map;for(let n=w.nextNode();n;n=w.nextNode()){let b=n.parentElement.closest('p,li,td,th,h1,h2,h3,h4,h5,h6,pre,blockquote');if(!b||!p.contains(b))b=p;gs.set(b,[...(gs.get(b)||[]),n])}for(const ns of gs.values()){const t=ns.map(n=>n.data).join('').toLowerCase();for(let i=q?t.indexOf(q):-1;i>=0;i=t.indexOf(q,i+q.length)){let o=0,g=document.createRange();for(const n of ns){const l=n.data.length;if(i>=o&&i<o+l)g.setStart(n,i-o);if(i+q.length>o&&i+q.length<=o+l){g.setEnd(n,i+q.length-o);break}o+=l}r.push(g)}}}const k=Math.min(Number(d.findAt||0),Math.max(r.length-1,0));if(r.length){CSS.highlights.set('find-match',new Highlight(...r));CSS.highlights.set('find-current',new Highlight(r[k]))}for(let e=r.length?r[k].startContainer.parentElement:null;e;e=e.parentElement)if(e.scrollWidth>e.clientWidth&&/auto|scroll/.test(getComputedStyle(e).overflowX)){const a=r[k].getBoundingClientRect();e.scrollLeft+=a.right-e.getBoundingClientRect().right+8}document.getElementById('find-count').textContent=r.length?k+1+' of '+r.length:'No matches'}if(!d.focus)return;const e=document.getElementById(d.focus);if(d.value!==undefined)e.value=d.value;e.focus();e.setSelectionRange?.(e.value.length,e.value.length);if(d.scroll!==undefined)scrollTo(0,document.body.scrollHeight)})</script>`
+const FOCUS_SCRIPT = `<script>addEventListener('load',()=>{const d=document.body.dataset;if(d.find!==undefined){const q=d.find.toLowerCase(),r=[];for(const p of document.querySelectorAll('.d-title,.d-desc-body,.d-check,.note-text')){const w=document.createTreeWalker(p,NodeFilter.SHOW_TEXT),gs=new Map;for(let n=w.nextNode();n;n=w.nextNode()){let b=n.parentElement.closest('p,li,td,th,h1,h2,h3,h4,h5,h6,pre,blockquote');if(!b||!p.contains(b))b=p;gs.set(b,[...(gs.get(b)||[]),n])}for(const ns of gs.values()){const t=ns.map(n=>n.data).join('').toLowerCase();for(let i=q?t.indexOf(q):-1;i>=0;i=t.indexOf(q,i+q.length)){let o=0,g=document.createRange();for(const n of ns){const l=n.data.length;if(i>=o&&i<o+l)g.setStart(n,i-o);if(i+q.length>o&&i+q.length<=o+l){g.setEnd(n,i+q.length-o);break}o+=l}r.push(g)}}}const k=Math.min(Number(d.findAt||0),Math.max(r.length-1,0));if(r.length){CSS.highlights.set('find-match',new Highlight(...r));CSS.highlights.set('find-current',new Highlight(r[k]))}for(let e=r.length?r[k].startContainer.parentElement:null;e;e=e.parentElement)if(e.scrollWidth>e.clientWidth&&/auto|scroll/.test(getComputedStyle(e).overflowX)){const a=r[k].getBoundingClientRect();e.scrollLeft+=a.right-e.getBoundingClientRect().right+8}document.getElementById('find-count').textContent=r.length?k+1+' of '+r.length:'No matches'}if(!d.focus)return;const e=document.getElementById(d.focus);if(d.value!==undefined)e.value=d.value;e.focus();e.setSelectionRange?.(e.value.length,e.value.length);if(d.scroll!==undefined)scrollTo(0,document.body.scrollHeight)})</script>`
 
 /** Marks the field to focus on the body (HTML-escaped) and adds the script. */
 function finish(html: string, f?: Focus): string {
@@ -662,6 +670,23 @@ export function renderPages(cssUrl: string): Page[] {
       'class="detail',
       sidebar({ detail: d(doneCard(null)) }),
     ),
+    // Description.
+    page('desc-section', 360, 900, 'Description</h3>', sidebar({ detail: d(descCard) })),
+    page(
+      'desc-section-long',
+      360,
+      900,
+      'is-folded',
+      sidebar({ detail: d(descLongCard, { descLong: true }) }),
+    ),
+    page(
+      'desc-section-long-open',
+      360,
+      1100,
+      'Show less',
+      sidebar({ detail: d(descLongCard, { descLong: true, descOpen: true }) }),
+    ),
+    page('desc-none', 360, 900, 'class="detail', sidebar({ detail: d(noDescCard) })),
     // Kanban tab.
     page('tab-board', 1280, 800, 'class="columns"', tab({})),
     page('tab-folded', 1280, 800, 'class="columns"', tab({ folded: ['review', 'done'] })),

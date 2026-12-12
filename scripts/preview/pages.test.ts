@@ -10,7 +10,7 @@ const scripts = (h: string) =>
 const scriptTags = (h: string) => h.match(/<script\b[^>]*>/gi) ?? []
 
 test('the preview has a page for each state, with distinct names', () => {
-  assert.ok(pages.length >= 26)
+  assert.ok(pages.length >= 30)
   assert.equal(new Set(pages.map((p) => p.name)).size, pages.length)
 })
 
@@ -172,4 +172,20 @@ test('the new-agent states show the surface on the closed field and the Open in 
   assert.ok(html('detail-sent-new-warning').includes('Setup scripts are still running.'))
   assert.ok(html('detail-sent-new-not-delivered').includes('The prompt did not reach it'))
   assert.ok(html('tab-detail-sent-new-chat').includes('Sent to a new Claude chat'))
+})
+
+test('the description pages draw the section, the fold and the toggle the app does', () => {
+  const some = html('desc-section')
+  assert.ok(some.includes('<h3 class="d-label">Description</h3>'))
+  assert.ok(some.includes('<code>getPrForBranch</code>'))
+  assert.ok(!some.includes('desc-toggle'))
+  const folded = html('desc-section-long')
+  assert.ok(folded.includes('is-folded'))
+  assert.ok(folded.includes('aria-expanded="false" aria-controls="desc-body">Show more'))
+  const open = html('desc-section-long-open')
+  assert.ok(!open.includes('is-folded'))
+  assert.ok(open.includes('aria-expanded="true" aria-controls="desc-body">Show less'))
+  const none = html('desc-none')
+  assert.ok(!none.includes('Description'))
+  assert.ok(none.includes('Stale PR label on build alerts'))
 })

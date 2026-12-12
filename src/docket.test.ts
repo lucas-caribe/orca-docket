@@ -146,6 +146,30 @@ test("the worker lists a docket board's project phases and each card's phase thr
   await worker.deactivate()
 })
 
+test('the list carries no description key and no check; show answers them in full', async () => {
+  const dir = boardAt({
+    updated: 'u',
+    cards: [
+      {
+        id: 'web-1',
+        project: 'web',
+        title: 'A',
+        description: 'Why',
+        check: 'How',
+        status: 'pending',
+        notes: [],
+      },
+    ],
+  })
+  const worker = await mountWorker(real, { host: hostAt(dir) })
+  const list: any = await worker.request('docket.list')
+  assert.equal('description' in list.cards[0], false)
+  assert.equal(list.cards[0].check, null)
+  const shown: any = await worker.request('docket.show', { id: 'web-1' })
+  assert.equal(shown.card.description, 'Why')
+  await worker.deactivate()
+})
+
 test('a board written before phases lists as before: no projects, no card phase', async () => {
   const dir = boardAt({
     updated: 'u',

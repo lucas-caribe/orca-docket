@@ -19,6 +19,7 @@ def card_json(c):
         "id": c["id"],
         "project": c["project"],
         "title": c["title"],
+        "description": c.get("description") or None,
         "status": c["status"],
         "model": c.get("model") or None,
         "ref": c.get("ref") or None,
@@ -114,6 +115,7 @@ SHOW_FIELDS = [
     "id",
     "project",
     "title",
+    "description",
     "status",
     "model",
     "ref",
@@ -131,14 +133,20 @@ def phase_line(data, c):
     return f"phase: {c['phase']} {name}".rstrip()
 
 
+def indented(text):
+    """A field's or note's text with its second and later lines indented, so it stays visibly
+    inside it."""
+    return text.replace("\r\n", "\n").replace("\n", "\n  ")
+
+
 def print_card(data, path, c):
     for k in SHOW_FIELDS:
         if c.get(k):
-            print(f"{k}: {', '.join(c[k]) if isinstance(c[k], list) else c[k]}")
+            print(f"{k}: {indented(', '.join(c[k]) if isinstance(c[k], list) else c[k])}")
         if k == "status" and isinstance(c.get("phase"), int):
             print(phase_line(data, c))
     for n in c.get("notes", []):
-        print(f"- {n}")
+        print(f"- {indented(n)}")
     print(show_footer(path, c["id"]))
 
 

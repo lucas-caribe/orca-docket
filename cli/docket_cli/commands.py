@@ -18,6 +18,8 @@ from docket_cli.model import (
     PHASE_STATES,
     STATUSES,
     card,
+    checked_description,
+    checked_title,
     phase_name,
     phase_of,
     phase_states,
@@ -86,7 +88,8 @@ def next_number(data, project):
 
 def cmd_add(c):
     o, data = c.o, c.data
-    project, title = c.rest[0], " ".join(c.rest[1:])
+    project = c.rest[0]
+    title = checked_title(" ".join(c.rest[1:]), "add")
     if o.get("model") and o["model"] not in MODELS:
         sys.exit(f"docket: model is one of {', '.join(MODELS)}")
     # A new card of a project with phases lands in the current one unless --phase names another.
@@ -100,6 +103,7 @@ def cmd_add(c):
         "id": f"{project}-{n}",
         "project": project,
         "title": title,
+        "description": checked_description(o["description"]) if o.get("description") else None,
         "status": "pending",
         "model": o.get("model"),
         "ref": o.get("ref"),
@@ -176,6 +180,10 @@ def cmd_set(c):
     if field_name not in FIELDS:
         sys.exit(f"docket: field is one of {', '.join(FIELDS)}")
     target = card(c.data, cid)
+    if field_name == "title":
+        value = checked_title(value, "set", cid)
+    if field_name == "description":
+        value = checked_description(value)
     if field_name == "phase":
         set_phase(c.data, target, value)
     else:

@@ -36,6 +36,7 @@ import { clearFind, findLabel, findRanges, findStep, paintFind, scrollToRange } 
 import { createStore, type Api } from './store'
 import {
   columnHtml,
+  DESC_FOLD_PX,
   detailHtml,
   detailSkeletonHtml,
   emptyHtml,
@@ -426,6 +427,20 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
     if (button) button.disabled = store.busy
   }
 
+  /** The open card's description: whether it is taller than the fold, measured once drawn, and
+   * whether it is shown in full. Neither is saved: both reset when the detail closes. */
+  const desc = { id: '', long: false, open: false }
+
+  /** Re-measures the drawn description; redraws when it changed whether the card needs the fold. */
+  function fitDesc(): boolean {
+    const body = document.querySelector<HTMLElement>('#detail-view #desc-body')
+    const long = !!body && body.scrollHeight > DESC_FOLD_PX
+    if (long === desc.long) return false
+    desc.long = long
+    render()
+    return true
+  }
+
   function renderDetail() {
     const view = $('detail-view')
     if (!view) return
@@ -436,6 +451,9 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
     if (find && (!open || find.id !== state.openId)) {
       find = null
       clearFind()
+    }
+    if (!open || desc.id !== state.openId) {
+      Object.assign(desc, { id: state.openId ?? '', long: false, open: false })
     }
     if (!open) {
       paint(view, '')
@@ -476,6 +494,8 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
           sent: state.sent,
           board: state.board?.file,
           find: find ? { query: find.query } : null,
+          descLong: desc.long,
+          descOpen: desc.open,
         })
       : detailSkeletonHtml(state.openId!, surface)
     if (paint(view, html)) {
@@ -494,6 +514,7 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
         if (sel && finding) (control as HTMLInputElement).setSelectionRange(sel[0], sel[1])
       }
     }
+    if (state.detail && fitDesc()) return
     runFind(false)
     // A control asked for by the send flow, whether or not this render changed the markup (the
     // markup a send leaves may already be on screen when the request comes).
@@ -529,7 +550,16 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
       '[data-action="find-prev"], [data-action="find-next"]',
     ))
       b.disabled = !ranges.length
-    if (scroll && ranges.length) scrollToRange(ranges[find.index], view.querySelector('.find-wrap'))
+    if (scroll && ranges.length) {
+      // A match under the fold shows the whole description first.
+      const at = ranges[find.index].startContainer.parentElement
+      if (desc.long && !desc.open && at?.closest('.d-desc-body')) {
+        desc.open = true
+        render()
+        return runFind(true)
+      }
+      scrollToRange(ranges[find.index], view.querySelector('.find-wrap'))
+    }
   }
 
   function openFind() {
@@ -666,6 +696,10 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
   })
 
   // Clicks: one listener, by data attribute.
+  // A narrower or wider panel reflows the description: the fold follows its height.
+  window.addEventListener('resize', () => {
+    if (state.detail) fitDesc()
+  })
   document.addEventListener('click', (e) => {
     const link = mdLink(e)
     if (link) {
@@ -705,6 +739,9 @@ export async function startApp(surface: Surface, bound: { root?: string } = {}):
     switch (t.dataset.action ?? t.id) {
       case 'back':
         return closeCard()
+      case 'desc-toggle':
+        desc.open = !desc.open
+        return render()
       case 'all-phases': {
         const now = phase()
         const v = inView()

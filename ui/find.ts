@@ -35,8 +35,9 @@ export function findStep(count: number, index: number, by: 1 | -1): number {
   return count ? (((index + by) % count) + count) % count : 0
 }
 
-/** The parts of the open card that are searched: its title, its check and its notes. */
-export const FIND_SCOPE = '.d-title, .d-check, .note-text'
+/** The parts of the open card that are searched: its title, its description, its check
+ * and its notes. */
+export const FIND_SCOPE = '.d-title, .d-desc-body, .d-check, .note-text'
 
 /** Where a match of `length` units starting at `start` in the joined text of consecutive text
  * nodes sits: the node and offset it starts in and the node and offset it ends in. `lengths` are the

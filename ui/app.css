@@ -1559,6 +1559,25 @@ button.dep:hover {
   font-weight: 500;
 }
 
+.d-desc {
+  color: var(--fg);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* A long description folds to 120px with a 12px fade; its button sits 4px under the text, its label
+   on the text's left edge (the margin cancels the button's own padding). */
+.d-desc-body.is-folded {
+  max-height: 120px;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
+}
+
+.d-desc .link-btn {
+  margin: 4px 0 0 -8px;
+}
+
 .d-check {
   padding: 8px;
   border-radius: 8px;
