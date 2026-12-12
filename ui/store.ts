@@ -153,7 +153,11 @@ export function createStore(
   const inFlight = new Set<string>()
   const sendKey = (board: string, id: string) => `${board}\n${id}`
 
+  /** The open card whose last full read failed: the next poll reads it again, moved board or not. */
+  let staleId: string | null = null
+
   const resetDetail = () => {
+    staleId = null
     state.openId = null
     state.detail = null
     state.closing = false
@@ -242,9 +246,12 @@ export function createStore(
     try {
       const card = (await api.request('docket.show', { id, board }))?.card as Card | undefined
       if (!card || state.openId !== id || state.board?.file !== board) return
+      staleId = null
       state.detail = card
       emit()
-    } catch {}
+    } catch {
+      if (state.openId === id && state.board?.file === board) staleId = id
+    }
   }
 
   /** Runs a read and shows its error; a failed read leaves what is on screen. */
@@ -266,6 +273,7 @@ export function createStore(
       state.sending = null
       state.sent = null
     }
+    if (staleId !== id) staleId = null
     state.openId = id
     state.detail = (state.cards && byId(state.cards, id)) ?? null
     emit()
@@ -402,7 +410,8 @@ export function createStore(
         return Promise.resolve()
       const moved =
         mtime !== state.mtime || (board !== undefined && board !== (state.board?.file ?? null))
-      return moved ? guard(() => load({ quiet: true })) : Promise.resolve()
+      if (moved) return guard(() => load({ quiet: true }))
+      return staleId && staleId === state.openId ? refresh(staleId) : Promise.resolve()
     },
     /** Whether agents know about the boards, from the worker. */
     async loadAgents(): Promise<void> {

@@ -704,3 +704,48 @@ test('agents: a slow read started before an Add or Remove does not undo its answ
   await slow
   assert.deepEqual(store.state.agents, { on: false, problem: null })
 })
+
+test('a failed full read of the open card is retried by the next poll, even with the board unchanged', async () => {
+  let mtime = 1
+  let shows = 0
+  let failing = false
+  const api: Api = {
+    request: async (name) => {
+      if (name === 'docket.list')
+        return { updated: 'u', mtime, cards: [card('web-1', 'review')], board: B }
+      if (name === 'docket.show') {
+        shows++
+        if (failing) throw new Error('busy')
+        return { card: card('web-1', 'review', { description: `read ${shows}` }) }
+      }
+      throw new Error(name)
+    },
+  }
+  const store = createStore(api)
+  await store.load()
+  await store.open('web-1')
+  assert.equal(store.state.detail?.description, 'read 1')
+  // The board moves and the full read behind that reload fails.
+  failing = true
+  mtime = 2
+  await store.changed(2)
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(shows, 2)
+  assert.equal(store.state.detail?.description, 'read 1')
+  // Same mtime: the poll reads the card again, and a success clears the mark.
+  failing = false
+  await store.changed(2)
+  assert.equal(shows, 3)
+  assert.equal(store.state.detail?.description, 'read 3')
+  await store.changed(2)
+  assert.equal(shows, 3)
+  // A mark does not outlive the card.
+  failing = true
+  mtime = 3
+  await store.changed(3)
+  await new Promise((r) => setTimeout(r, 0))
+  store.closeDetail()
+  failing = false
+  await store.changed(3)
+  assert.equal(shows, 4)
+})
