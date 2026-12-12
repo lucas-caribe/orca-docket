@@ -1,3 +1,7 @@
 # yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
 reviews:
   profile: chill
+  auto_review:
+    # release-please's release PRs only bump the version and the changelog.
+    ignore_title_keywords:
+      - 'chore(main): release'
