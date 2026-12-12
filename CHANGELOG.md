@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/lucas-caribe/orca-docket/compare/v0.2.0...v0.2.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* Exit quietly when the output pipe closes ([#15](https://github.com/lucas-caribe/orca-docket/issues/15)) ([74e056c](https://github.com/lucas-caribe/orca-docket/commit/74e056c2ead957b5d47733110f76105d35cdafb0))
+
 ## [0.2.0](https://github.com/lucas-caribe/orca-docket/compare/v0.1.1...v0.2.0) (2026-12-12)
 
 
