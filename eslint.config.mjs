@@ -4,7 +4,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['node_modules/', '.orca/', '.preview/', 'ui/fonts/'] },
+  { ignores: ['node_modules/', '.orca/', '.preview/', 'ui/fonts/', '.claude/worktrees/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
