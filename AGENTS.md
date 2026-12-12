@@ -59,8 +59,8 @@ pushes to `main` and version tags; its Orca version is pinned in `.github/workfl
   They set `HOME` and `DOCKET_HOME` to temporary folders and use stand-ins for the host.
 - Before calling a UI change done, run `npm run preview`, look at the shots of every state it touches,
   then delete `.preview/`.
-- A change to what reaches a terminal or agent, how agent-written text is rendered, or file deletion
-  gets an independent review before it merges.
+- CodeRabbit's review is the review. Only text typed into a terminal or sent to an agent as a prompt,
+  and file deletion, also get a second, independent review before they merge.
 
 ## Branches and pull requests
 
